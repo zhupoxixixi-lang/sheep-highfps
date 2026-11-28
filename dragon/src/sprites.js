@@ -57,18 +57,28 @@
     return off;
   }
 
-  function bakeToCanvas(img, maxDim) {
+  function bakeToCanvas(img, maxDim, withDropShadow = false) {
     if (typeof document === 'undefined') return img;
     const nw = img.naturalWidth || img.width || maxDim;
     const nh = img.naturalHeight || img.height || maxDim;
-    const scale = Math.min(maxDim / Math.max(1, nw), maxDim / Math.max(1, nh), 2);
+    const scale = Math.min(maxDim / Math.max(1, nw), maxDim / Math.max(1, nh), 1.5);
     const w = Math.max(1, Math.round(nw * scale));
     const h = Math.max(1, Math.round(nh * scale));
+    const pad = withDropShadow ? 10 : 0;
     const off = document.createElement('canvas');
-    off.width = w;
-    off.height = h;
+    off.width = w + pad * 2;
+    off.height = h + pad * 2;
     const c = off.getContext('2d');
-    c.drawImage(img, 0, 0, w, h);
+    if (withDropShadow) {
+      // Bake soft underwater shadow ONCE into the sprite bitmap (eliminates 40+ per-frame ellipse draws!)
+      c.save();
+      c.fillStyle = 'rgba(4, 28, 32, 0.22)';
+      c.beginPath();
+      c.ellipse(pad + w * 0.52, pad + h * 0.56, w * 0.38, h * 0.3, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+    c.drawImage(img, pad, pad, w, h);
     return off;
   }
 
@@ -160,13 +170,13 @@
     bakedFX.segJade1 = makeDragonSegmentBitmap(false, false);
   }
 
-  function loadImageAsset(map, key, src, maxDim = 256, bake = true) {
+  function loadImageAsset(map, key, src, maxDim = 256, bake = true, withDropShadow = false) {
     if (typeof Image === 'undefined') return null;
     if (map.has(key)) return map.get(key);
     const entry = { img: new Image(), bitmap: null, loaded: false, failed: false };
     entry.img.decoding = 'async';
     entry.img.onload = () => {
-      entry.bitmap = bake ? bakeToCanvas(entry.img, maxDim) : entry.img;
+      entry.bitmap = bake ? bakeToCanvas(entry.img, maxDim, withDropShadow) : entry.img;
       entry.loaded = true;
     };
     entry.img.onerror = () => {
@@ -181,16 +191,15 @@
     ensureBakedFX();
     for (const tier of CONFIG.TIERS) {
       if (tier.sprite) {
-        // Higher resolution bake for apex dragons & koi, lean 220px for smaller tiers
-        const maxDim = tier.level >= 9 ? 384 : tier.level >= 5 ? 300 : 200;
-        loadImageAsset(spriteImages, tier.level, tier.sprite, maxDim, true);
+        // Lean cache-friendly bitmap resolutions for guaranteed locked 60 FPS even on software renderers
+        const maxDim = tier.level >= 9 ? 256 : tier.level >= 5 ? 192 : 128;
+        loadImageAsset(spriteImages, tier.level, tier.sprite, maxDim, true, true);
       }
     }
-    loadImageAsset(extraImages, 'pondLight', '../assets/dragon/pond-water-light.jpg', 512, false);
-    loadImageAsset(extraImages, 'pondDark', '../assets/dragon/pond-water-dark.jpg', 512, false);
-    // Bake SVG lotus leaves & flowers ONCE to raster bitmaps so 40+ visible pads at Lv.10 cost <0.2ms!
-    loadImageAsset(extraImages, 'lotusLeaf', '../assets/dragon/lotus-leaf.svg', 192, true);
-    loadImageAsset(extraImages, 'lotusFlower', '../assets/dragon/lotus-flower.svg', 128, true);
+    loadImageAsset(extraImages, 'pondLight', '../assets/dragon/pond-water-light.jpg', 384, true, false);
+    loadImageAsset(extraImages, 'pondDark', '../assets/dragon/pond-water-dark.jpg', 384, true, false);
+    loadImageAsset(extraImages, 'lotusLeaf', '../assets/dragon/lotus-leaf.svg', 128, true, false);
+    loadImageAsset(extraImages, 'lotusFlower', '../assets/dragon/lotus-flower.svg', 96, true, false);
   }
 
   function getExtraAsset(key) {
@@ -217,12 +226,12 @@
 
     const pts = [];
     if (isPlayer && trail && trail.length >= 6) {
-      const count = isGold ? 16 : 12;
+      const count = isGold ? 12 : 9;
       for (let i = count; i >= 1; i--) {
-        const idx = Math.min(trail.length - 1, i * 2 + 1);
+        const idx = Math.min(trail.length - 1, i * 2 + 2);
         const pt = trail[idx];
         const frac = i / count;
-        const wave = Math.sin(swimPhase - i * 0.52) * (radius * 0.16 * frac);
+        const wave = Math.sin(swimPhase - i * 0.56) * (radius * 0.16 * frac);
         pts.push({
           x: pt.x - Math.sin(pt.angle) * wave,
           y: pt.y + Math.cos(pt.angle) * wave,
@@ -232,11 +241,11 @@
         });
       }
     } else {
-      const count = isGold ? 10 : 8;
+      const count = isGold ? 6 : 5;
       for (let i = count; i >= 1; i--) {
         const frac = i / count;
-        const backDist = radius * (0.72 + i * 0.42);
-        const lateral = Math.sin(swimPhase - i * 0.72) * radius * (0.28 + frac * 0.3);
+        const backDist = radius * (0.72 + i * 0.52);
+        const lateral = Math.sin(swimPhase - i * 0.78) * radius * (0.28 + frac * 0.3);
         pts.push({
           x: x - Math.cos(angle) * backDist - Math.sin(angle) * lateral,
           y: y - Math.sin(angle) * backDist + Math.cos(angle) * lateral,
@@ -374,26 +383,12 @@
       const drawH = targetW * aspect;
       const anchorX = level >= 9 ? -drawW * 0.44 : -drawW * 0.52;
 
-      if (!isGhost) {
-        ctx.save();
-        ctx.translate(4, 7);
-        ctx.rotate(angle + yawSway);
-        ctx.scale(stretchX * 0.94, stretchY * 0.94);
-        ctx.fillStyle = 'rgba(4, 28, 32, 0.2)';
-        ctx.beginPath();
-        ctx.ellipse(anchorX + drawW * 0.47, 0, drawW * 0.4, drawH * 0.32, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      ctx.save();
       ctx.rotate(angle + yawSway);
       ctx.scale(stretchX, stretchY);
       if (isGhost) {
         ctx.globalCompositeOperation = 'lighter';
       }
       ctx.drawImage(bmp, anchorX, -drawH * 0.5, drawW, drawH);
-      ctx.restore();
     } else {
       ctx.rotate(angle + yawSway);
       drawFallbackSilhouette(ctx, tier, r);

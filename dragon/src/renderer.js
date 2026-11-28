@@ -15,7 +15,7 @@
   class DragonCanvasEngine {
     constructor(canvas, callbacks = {}) {
       this.canvas = canvas;
-      this.ctx = canvas.getContext('2d');
+      this.ctx = canvas.getContext('2d', { alpha: false });
       this.callbacks = callbacks;
       this.audio = new DragonAudio();
       this.layout = CONFIG.CANVAS_LAYOUT;
@@ -98,7 +98,7 @@
       const rng = Simulation.createRng(20261128);
       const maxHalf = CONFIG.WORLD.maxSize * 0.5 - 120;
       const pads = [];
-      for (let i = 0; i < 110; i++) {
+      for (let i = 0; i < 66; i++) {
         // Spread radially from inner Lv.1 pond all the way out to Lv.10 Dragon Lake!
         const rDist = Math.pow(rng(), 0.72) * maxHalf;
         const theta = rng() * Math.PI * 2;
@@ -134,7 +134,8 @@
     }
 
     setupHiDPI() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      // Cap backing store to 1.5x DPR (1020x1080) — sharp on Retina while cutting fill-rate cost up to 4x!
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       this.dpr = dpr;
       this.canvas.width = Math.round(this.layout.width * dpr);
       this.canvas.height = Math.round(this.layout.height * dpr);
@@ -790,29 +791,30 @@
       const L = this.layout;
       const cam = this.game.camera;
       const dark = this.systemDark;
-      this.ensureWaterPatterns(ctx);
+      const effectiveZoom = cam.zoom * (1 + this.zoomPunch);
 
-      // 1. Only paint fallback gradient backdrop before tiled watercolor texture is ready (avoids 2x full-screen overdraw!)
-      const hasWaterPattern = Boolean(dark ? this.waterPatternDark : this.waterPatternLight);
-      if (!hasWaterPattern) {
-        const bg = ctx.createRadialGradient(L.width * 0.5, L.height * 0.45, 40, L.width * 0.5, L.height * 0.5, L.height * 0.85);
-        if (dark) {
-          bg.addColorStop(0, '#133c44');
-          bg.addColorStop(0.6, '#0d2931');
-          bg.addColorStop(1, '#07161c');
-        } else {
-          bg.addColorStop(0, '#58c4b8');
-          bg.addColorStop(0.58, '#389e97');
-          bg.addColorStop(1, '#227273');
+      // 1. Ultra-fast screen-space tiled water backdrop (constant O(1) cost at ANY zoom 0.42x..1.56x!
+      //    Replaces zoomed world-space CanvasPattern resampling & triggers Skia full-canvas discard fast-path.)
+      const waterBmp = Sprites.getExtraAsset(dark ? 'pondDark' : 'pondLight');
+      if (waterBmp && waterBmp.width > 0) {
+        const tileSize = Math.round(384 * (0.62 + effectiveZoom * 0.32));
+        let offX = ((-cam.x * effectiveZoom) % tileSize + tileSize) % tileSize;
+        let offY = ((-cam.y * effectiveZoom) % tileSize + tileSize) % tileSize;
+        if (offX > 0) offX -= tileSize;
+        if (offY > 0) offY -= tileSize;
+        for (let tx = offX; tx < L.width; tx += tileSize) {
+          for (let ty = offY; ty < L.height; ty += tileSize) {
+            ctx.drawImage(waterBmp, tx, ty, tileSize + 1, tileSize + 1);
+          }
         }
-        ctx.fillStyle = bg;
+      } else {
+        ctx.fillStyle = dark ? '#0d2931' : '#389e97';
         ctx.fillRect(0, 0, L.width, L.height);
       }
 
       // 2. Enter world camera transform (with smooth zoom punch & micro screen-shake!)
       const shakeX = this.shakeTimer > 0 ? (Math.random() - 0.5) * this.shakeIntensity * 2 : 0;
       const shakeY = this.shakeTimer > 0 ? (Math.random() - 0.5) * this.shakeIntensity * 2 : 0;
-      const effectiveZoom = cam.zoom * (1 + this.zoomPunch);
 
       ctx.save();
       ctx.translate(L.width * 0.5 + shakeX, L.height * 0.5 + shakeY);
@@ -858,49 +860,53 @@
       const padMargin = CONFIG.WORLD.margin;
       const innerHalf = halfArena - padMargin;
 
-      const minX = cam.x - vis.halfW - 180;
-      const maxX = cam.x + vis.halfW + 180;
-      const minY = cam.y - vis.halfH - 180;
-      const maxY = cam.y + vis.halfH + 180;
+      const minX = cam.x - vis.halfW - 140;
+      const maxX = cam.x + vis.halfW + 140;
+      const minY = cam.y - vis.halfH - 140;
+      const maxY = cam.y + vis.halfH + 140;
 
-      // 1. Seamless tiled painterly watercolor pond water texture
-      const pat = dark ? this.waterPatternDark : this.waterPatternLight;
-      if (pat) {
-        ctx.save();
-        ctx.fillStyle = pat;
-        ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
-        ctx.restore();
-      }
-
-      // 2. Dual drifting translucent sunlight water caustics (zoom-adaptive grid, no composite-mode thrash)
+      // 1. Dual drifting translucent sunlight water caustics (zoom-adaptive grid, <= ~16 arcs at any zoom!)
       ctx.save();
       ctx.strokeStyle = dark ? 'rgba(125, 211, 252, 0.11)' : 'rgba(255, 255, 255, 0.18)';
       ctx.lineWidth = 2.5 / Math.max(0.45, cam.zoom);
-      const step = Math.round(220 / Math.max(0.45, cam.zoom));
+      const step = Math.round(260 / Math.max(0.45, cam.zoom));
       const driftX = (this.waterTime * 14) % step;
       const driftY = (this.waterTime * 9) % step;
       const sx0 = Math.floor(minX / step) * step - step;
       const sy0 = Math.floor(minY / step) * step - step;
       const baseWave = 36 / Math.max(0.45, cam.zoom);
+      ctx.beginPath();
       for (let gx = sx0; gx <= maxX + step; gx += step) {
         for (let gy = sy0; gy <= maxY + step; gy += step) {
           const rx = gx + driftX;
           const ry = gy + driftY;
-          const waveR = baseWave + Math.sin(this.waterTime * 1.5 + (gx + gy) * 0.008) * (baseWave * 0.35);
-          ctx.beginPath();
+          const waveR = baseWave + Math.sin(this.waterTime * 1.5 + (gx + gy) * 0.008) * (baseWave * 0.32);
+          ctx.moveTo(rx + Math.cos(0.3) * waveR, ry + Math.sin(0.3) * waveR);
           ctx.arc(rx, ry, waveR, 0.3, 2.3);
-          ctx.stroke();
         }
       }
+      ctx.stroke();
       ctx.restore();
 
-      // 3. Outer deeper-water tint beyond current dynamic pond boundary (clearly visualizes arena size!)
+      // 2. Outer deeper-water strips beyond dynamic pond boundary (4 fast axis-aligned rects instead of evenodd!)
       ctx.save();
       ctx.fillStyle = dark ? 'rgba(3, 12, 16, 0.56)' : 'rgba(13, 62, 66, 0.34)';
-      ctx.beginPath();
-      ctx.rect(minX - 200, minY - 200, maxX - minX + 400, maxY - minY + 400);
-      ctx.rect(-innerHalf, -innerHalf, innerHalf * 2, innerHalf * 2);
-      ctx.fill('evenodd');
+      if (minY < -innerHalf) {
+        ctx.fillRect(minX, minY, maxX - minX, -innerHalf - minY);
+      }
+      if (maxY > innerHalf) {
+        ctx.fillRect(minX, innerHalf, maxX - minX, maxY - innerHalf);
+      }
+      const midTop = Math.max(minY, -innerHalf);
+      const midBot = Math.min(maxY, innerHalf);
+      if (midBot > midTop) {
+        if (minX < -innerHalf) {
+          ctx.fillRect(minX, midTop, -innerHalf - minX, midBot - midTop);
+        }
+        if (maxX > innerHalf) {
+          ctx.fillRect(innerHalf, midTop, maxX - innerHalf, midBot - midTop);
+        }
+      }
 
       // Glowing jade-gold playable pond boundary rim (pulses bright gold when expanding!)
       ctx.strokeStyle =
