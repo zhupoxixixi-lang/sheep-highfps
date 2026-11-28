@@ -133,11 +133,12 @@
               </label>
 
               <label class="field-row" for="opt-fps-cap">
-                <span>帧率上限模拟</span>
+                <span>帧率上限（默认锁 60 稳帧省电）</span>
                 <select id="opt-fps-cap">
-                  <option value="0" selected>无限制（原生 144/240Hz）</option>
-                  <option value="144">模拟 144 FPS</option>
-                  <option value="60">模拟 60 FPS</option>
+                  <option value="60" selected>锁定 60 FPS（稳帧省电·默认）</option>
+                  <option value="120">解锁 120 FPS</option>
+                  <option value="144">解锁 144 FPS</option>
+                  <option value="0">无限制（原生 144/240Hz）</option>
                   <option value="30">模拟 30 FPS</option>
                 </select>
               </label>
