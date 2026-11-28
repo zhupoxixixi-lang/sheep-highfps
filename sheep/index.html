@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="羊了个羊高刷">
+  <title>羊了个羊 · 240Hz 牧场高刷魔改版</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <a class="hub-back-link" href="../index.html" aria-label="返回 240Hz 游戏厅">← 大厅</a>
+        <span class="brand-badge" aria-hidden="true">SHEEP</span>
+        <div>
+          <h1>羊了个羊 · 240Hz 牧场高刷复刻版</h1>
+          <p class="subtitle">半格 DAG 遮挡 · 逆向必有解发牌算法 · 透视实验台与启发式 AI 提示</p>
+        </div>
+      </div>
+
+      <div class="telemetry-strip" aria-live="off">
+        <div class="metric">
+          <span class="metric-label">实时帧率</span>
+          <strong id="hud-fps" class="metric-value">-- FPS</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">帧耗时</span>
+          <strong id="hud-ft" class="metric-value">-- ms</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">剩余牌数</span>
+          <strong id="hud-rem" class="metric-value accent">18 / 18</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">当前可点</span>
+          <strong id="hud-click" class="metric-value">0</strong>
+        </div>
+        <canvas id="sparkline" class="sparkline" width="96" height="30" aria-label="帧耗时曲线"></canvas>
+      </div>
+    </header>
+
+    <div class="workspace-grid">
+      <section class="stage-card">
+        <div class="level-tabs" role="tablist" aria-label="关卡模式选择">
+          <button type="button" class="tab-btn active" data-level="level1" aria-selected="true">第一关·教学</button>
+          <button type="button" class="tab-btn" data-level="level2-classic" aria-selected="false">经典第二关</button>
+          <button type="button" class="tab-btn" data-level="level2-solvable" aria-selected="false">必有解二关</button>
+          <button type="button" class="tab-btn" data-level="custom" aria-selected="false">自定义关</button>
+        </div>
+
+        <div class="stage-meta">
+          <span id="level-desc" class="level-desc">18 张牌 · 3 种花色 · 3 层浅堆（经典热身）</span>
+          <div class="quick-toggles">
+            <button type="button" id="btn-xray" class="chip-btn" aria-pressed="false" title="快捷键 X">透视 X-Ray (X)</button>
+            <button type="button" id="btn-restart" class="chip-btn" title="快捷键 R">新开一局 (R)</button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="sheep-canvas" class="sheep-canvas" width="680" height="720" aria-label="羊了个羊游戏画板"></canvas>
+        </div>
+
+        <div class="props-bar" aria-label="道具与辅助控制">
+          <button type="button" id="prop-remove3" class="prop-btn">
+            <span class="prop-title">移出 3 张</span>
+            <span id="badge-remove3" class="prop-badge">1</span>
+          </button>
+          <button type="button" id="prop-undo" class="prop-btn">
+            <span class="prop-title">撤回一步</span>
+            <span id="badge-undo" class="prop-badge">1</span>
+          </button>
+          <button type="button" id="prop-shuffle" class="prop-btn">
+            <span class="prop-title">随机洗牌</span>
+            <span id="badge-shuffle" class="prop-badge">1</span>
+          </button>
+          <button type="button" id="btn-hint" class="prop-btn accent">
+            <span class="prop-title">AI 提示</span>
+            <span class="prop-badge">H</span>
+          </button>
+          <button type="button" id="btn-autoplay" class="prop-btn" aria-pressed="false">
+            <span class="prop-title">AI 代打</span>
+            <span id="badge-autoplay" class="prop-badge">关</span>
+          </button>
+        </div>
+
+        <p id="hint-banner" class="hint-banner" aria-live="polite">
+          点击亮起的牌放入底部木槽，同花色满 3 张自动消除。按 <code>X</code> 可透视下层遮挡结构。
+        </p>
+      </section>
+
+      <aside class="side-column">
+        <details class="workbench" id="workbench" open>
+          <summary class="workbench-summary">
+            <span class="workbench-title">逆向实验台 &amp; 魔改面板</span>
+          </summary>
+
+          <div class="panel-stack">
+            <fieldset class="panel">
+              <legend>机制魔改与调试</legend>
+
+              <label class="check-row" for="opt-xray">
+                <input type="checkbox" id="opt-xray" class="visually-hidden-fallback">
+                <span>透视模式 X-Ray（半透明顶牌，看清底层盲堆）</span>
+              </label>
+
+              <label class="check-row" for="opt-occ-badge">
+                <input type="checkbox" id="opt-occ-badge" class="visually-hidden-fallback">
+                <span>显示 DAG 遮挡计数徽章（每张牌被几张上层牌压住）</span>
+              </label>
+
+              <label class="check-row" for="opt-unlimited">
+                <input type="checkbox" id="opt-unlimited" class="visually-hidden-fallback">
+                <span>无限道具练习模式（移出/撤回/洗牌不限次）</span>
+              </label>
+
+              <label class="check-row" for="opt-sfx">
+                <input type="checkbox" id="opt-sfx" class="visually-hidden-fallback" checked>
+                <span>启用木牌与三消合成音效</span>
+              </label>
+
+              <label class="field-row" for="opt-slots">
+                <span>底部卡槽容量（原版 7 格）</span>
+                <select id="opt-slots">
+                  <option value="7" selected>7 格（经典原版）</option>
+                  <option value="8">8 格（宽松 1 格）</option>
+                  <option value="9">9 格（解压畅玩）</option>
+                </select>
+              </label>
+
+              <label class="field-row" for="opt-fps-cap">
+                <span>帧率上限模拟</span>
+                <select id="opt-fps-cap">
+                  <option value="0" selected>无限制（原生 144/240Hz）</option>
+                  <option value="144">模拟 144 FPS</option>
+                  <option value="60">模拟 60 FPS</option>
+                  <option value="30">模拟 30 FPS</option>
+                </select>
+              </label>
+            </fieldset>
+
+            <fieldset class="panel" id="custom-panel">
+              <legend>自定义关卡生成器</legend>
+
+              <label class="slider-row" for="opt-triples">
+                <div class="slider-head">
+                  <span>总三消组数（总牌数 = ×3）</span>
+                  <output id="val-triples" for="opt-triples">40 组 (120 张)</output>
+                </div>
+                <input type="range" id="opt-triples" min="6" max="90" step="2" value="40">
+              </label>
+
+              <label class="slider-row" for="opt-types">
+                <div class="slider-head">
+                  <span>花色种类（越多越难）</span>
+                  <output id="val-types" for="opt-types">10 种</output>
+                </div>
+                <input type="range" id="opt-types" min="3" max="16" step="1" value="10">
+              </label>
+
+              <label class="slider-row" for="opt-blinds">
+                <div class="slider-head">
+                  <span>两侧盲牌堆（每侧张数）</span>
+                  <output id="val-blinds" for="opt-blinds">9 张</output>
+                </div>
+                <input type="range" id="opt-blinds" min="0" max="24" step="3" value="9">
+              </label>
+
+              <label class="field-row" for="opt-gen-algo">
+                <span>发牌算法</span>
+                <select id="opt-gen-algo">
+                  <option value="solvable" selected>逆向拓扑构造（100% 保证有解）</option>
+                  <option value="classic-random">经典随机撒牌（可能出现地狱死局）</option>
+                </select>
+              </label>
+
+              <button type="button" id="btn-apply-custom" class="apply-btn">生成自定义关卡</button>
+            </fieldset>
+
+            <section class="algo-note">
+              <h2>为什么第二关那么难？</h2>
+              <p id="algo-status">当前关卡：教学热身关（逆向必有解构造）。</p>
+              <ul>
+                <li><strong>经典随机发牌</strong>只保证每种花色总数是 3 的倍数，但深层金字塔 + 左右盲牌堆容易形成拓扑环依赖，导致 7 格槽周转不开。</li>
+                <li><strong>算法必有解模式</strong>采用逆向模拟揭牌构造（保持模拟槽占用 &le; 5 格），从数学上保证零道具必有一条通关路径。</li>
+              </ul>
+            </section>
+          </div>
+        </details>
+      </aside>
+    </div>
+  </main>
+
+  <script defer src="src/config.js"></script>
+  <script defer src="src/board.js"></script>
+  <script defer src="src/icons.js"></script>
+  <script defer src="src/audio.js"></script>
+  <script defer src="src/renderer.js"></script>
+  <script defer src="src/main.js"></script>
+</body>
+</html>
