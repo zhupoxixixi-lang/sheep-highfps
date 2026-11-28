@@ -14,7 +14,48 @@
    */
   const spriteImages = new Map();
   const extraImages = new Map();
+  const badgeCache = new Map();
   const bakedFX = {};
+
+  function getCachedBadge(level, relation) {
+    const key = `${level}:${relation}`;
+    if (badgeCache.has(key)) return badgeCache.get(key);
+    if (typeof document === 'undefined') return null;
+
+    const label = `Lv.${level}`;
+    const w = 68;
+    const h = 30;
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const c = off.getContext('2d');
+    const fill =
+      relation === 'predator'
+        ? 'rgba(185, 28, 28, 0.88)'
+        : relation === 'player'
+          ? level === 10
+            ? 'rgba(180, 83, 9, 0.94)'
+            : 'rgba(15, 118, 110, 0.94)'
+          : 'rgba(15, 23, 42, 0.68)';
+
+    c.fillStyle = fill;
+    c.beginPath();
+    c.roundRect(2, 2, w - 4, h - 4, (h - 4) / 2);
+    c.fill();
+    if (relation === 'player' || relation === 'predator') {
+      c.strokeStyle = relation === 'predator' ? 'rgba(254, 202, 202, 0.55)' : 'rgba(254, 240, 138, 0.65)';
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    c.fillStyle = '#ffffff';
+    c.font = '700 18px system-ui, -apple-system, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(label, w / 2, h / 2 + 1);
+
+    badgeCache.set(key, off);
+    return off;
+  }
 
   function bakeToCanvas(img, maxDim) {
     if (typeof document === 'undefined') return img;
@@ -209,17 +250,14 @@
     if (!pts.length) return;
 
     ctx.save();
-    // 1. Pre-baked glow aura underneath spine (single blit per 3 segments, zero gradient allocations)
+    // 1. Pre-baked glow aura underneath spine (drawn in normal blend to avoid GPU pipeline flushes!)
     const auraBmp = isGold ? bakedFX.glowGold : bakedFX.glowJade;
     if (auraBmp) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       for (let k = 0; k < pts.length; k += 3) {
         const pt = pts[k];
-        const gr = pt.r * 2.1;
+        const gr = pt.r * 2.0;
         ctx.drawImage(auraBmp, pt.x - gr, pt.y - gr, gr * 2, gr * 2);
       }
-      ctx.restore();
     }
 
     // 2. Flowing tail flame plume
@@ -250,15 +288,12 @@
 
     // 4. Lv.10 Golden Dragon: 3 radiant orbiting Dragon Pearls using pre-baked glow bitmap!
     if (isGold && isPlayer && bakedFX.glowPearl) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       for (let pIdx = 0; pIdx < 3; pIdx++) {
         const orbitA = waterTime * 2.1 + (pIdx * Math.PI * 2) / 3;
         const ox = x + Math.cos(orbitA) * (radius * 1.55);
         const oy = y + Math.sin(orbitA) * (radius * 1.55);
         ctx.drawImage(bakedFX.glowPearl, ox - 28, oy - 28, 56, 56);
       }
-      ctx.restore();
     }
 
     ctx.restore();
@@ -306,11 +341,8 @@
       if (isPlayer) {
         const aura = level === 10 ? bakedFX.glowGold : bakedFX.glowMint;
         if (aura) {
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
           const gr = r * 1.7;
           ctx.drawImage(aura, -gr, -gr, gr * 2, gr * 2);
-          ctx.restore();
         }
       } else if (relation === 'same') {
         const pulse = 1.15 + Math.sin(waterTime * 5 + swimPhase) * 0.06;
@@ -370,35 +402,16 @@
     ctx.restore();
 
     if (showBadge && !isGhost) {
-      ctx.save();
-      ctx.globalAlpha = alpha * 0.94;
-      const tagY = y - r * 1.18 - 8;
-      const label = `Lv.${level}`;
-      const fontSize = Math.max(10, Math.min(15, Math.round(r * 0.36)));
-      ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
-      const tw = ctx.measureText(label).width + 12;
-      const th = fontSize + 7;
-      ctx.fillStyle =
-        relation === 'predator'
-          ? 'rgba(185, 28, 28, 0.86)'
-          : relation === 'player'
-            ? level === 10
-              ? 'rgba(180, 83, 9, 0.92)'
-              : 'rgba(15, 118, 110, 0.92)'
-            : 'rgba(15, 23, 42, 0.64)';
-      ctx.beginPath();
-      ctx.roundRect(x - tw / 2, tagY - th / 2, tw, th, th / 2);
-      ctx.fill();
-      if (relation === 'player' || relation === 'predator') {
-        ctx.strokeStyle = relation === 'predator' ? 'rgba(254, 202, 202, 0.5)' : 'rgba(254, 240, 138, 0.6)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
+      const badgeBmp = getCachedBadge(level, relation);
+      if (badgeBmp) {
+        const bw = Math.max(30, Math.min(48, r * 1.15));
+        const bh = bw * (badgeBmp.height / badgeBmp.width);
+        const tagY = y - r * 1.18 - 8;
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.94;
+        ctx.drawImage(badgeBmp, x - bw / 2, tagY - bh / 2, bw, bh);
+        ctx.restore();
       }
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, tagY + 0.5);
-      ctx.restore();
     }
   }
 

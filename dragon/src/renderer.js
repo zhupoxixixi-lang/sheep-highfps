@@ -28,7 +28,7 @@
         noDowngrade: false,
         sfxEnabled: true,
         autoPlay: false,
-        fpsCap: 0,
+        fpsCap: 60, // Default locked 60 FPS for steady pacing & low power (unlockable in workbench)
       };
 
       this.systemDark =
@@ -385,8 +385,10 @@
     }
 
     spawnBurst(x, y, color, count = 14, speed = 170, glow = true) {
-      for (let i = 0; i < count; i++) {
-        const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+      if (this.particles.length >= 80) return;
+      const room = Math.min(count, 80 - this.particles.length);
+      for (let i = 0; i < room; i++) {
+        const a = (Math.PI * 2 * i) / room + (Math.random() - 0.5) * 0.45;
         const spd = speed * (0.45 + Math.random() * 0.85);
         this.particles.push({
           x,
@@ -403,8 +405,10 @@
     }
 
     spawnLotusPetals(x, y, count = 16, speed = 220, isGold = false) {
-      for (let i = 0; i < count; i++) {
-        const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      if (this.petals.length >= 42) return;
+      const room = Math.min(count, 42 - this.petals.length);
+      for (let i = 0; i < room; i++) {
+        const a = (Math.PI * 2 * i) / room + (Math.random() - 0.5) * 0.5;
         const spd = speed * (0.5 + Math.random() * 0.9);
         this.petals.push({
           x,
@@ -561,12 +565,21 @@
     // === 240Hz RAF Loop ===
 
     startLoop() {
+      this.nextFrameDueTs = 0;
       const tick = (now) => {
         this.rafId = requestAnimationFrame(tick);
 
-        if (this.settings.fpsCap > 0 && this.lastRenderedTs > 0) {
+        // Phase-locked frame-rate cap (accurate 60 FPS across 60/120/144/240Hz displays)
+        if (this.settings.fpsCap > 0) {
           const minInterval = 1000 / this.settings.fpsCap;
-          if (now - this.lastRenderedTs < minInterval - 0.35) return;
+          if (!this.nextFrameDueTs) this.nextFrameDueTs = now;
+          if (now + 1.6 < this.nextFrameDueTs) return;
+          this.nextFrameDueTs += minInterval;
+          if (this.nextFrameDueTs < now - minInterval) {
+            this.nextFrameDueTs = now + minInterval;
+          }
+        } else {
+          this.nextFrameDueTs = 0;
         }
 
         if (!this.lastFrameTs) {
@@ -779,19 +792,22 @@
       const dark = this.systemDark;
       this.ensureWaterPatterns(ctx);
 
-      // 1. Base water gradient backdrop
-      const bg = ctx.createRadialGradient(L.width * 0.5, L.height * 0.45, 40, L.width * 0.5, L.height * 0.5, L.height * 0.85);
-      if (dark) {
-        bg.addColorStop(0, '#133c44');
-        bg.addColorStop(0.6, '#0d2931');
-        bg.addColorStop(1, '#07161c');
-      } else {
-        bg.addColorStop(0, '#58c4b8');
-        bg.addColorStop(0.58, '#389e97');
-        bg.addColorStop(1, '#227273');
+      // 1. Only paint fallback gradient backdrop before tiled watercolor texture is ready (avoids 2x full-screen overdraw!)
+      const hasWaterPattern = Boolean(dark ? this.waterPatternDark : this.waterPatternLight);
+      if (!hasWaterPattern) {
+        const bg = ctx.createRadialGradient(L.width * 0.5, L.height * 0.45, 40, L.width * 0.5, L.height * 0.5, L.height * 0.85);
+        if (dark) {
+          bg.addColorStop(0, '#133c44');
+          bg.addColorStop(0.6, '#0d2931');
+          bg.addColorStop(1, '#07161c');
+        } else {
+          bg.addColorStop(0, '#58c4b8');
+          bg.addColorStop(0.58, '#389e97');
+          bg.addColorStop(1, '#227273');
+        }
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, L.width, L.height);
       }
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, L.width, L.height);
 
       // 2. Enter world camera transform (with smooth zoom punch & micro screen-shake!)
       const shakeX = this.shakeTimer > 0 ? (Math.random() - 0.5) * this.shakeIntensity * 2 : 0;
@@ -856,10 +872,9 @@
         ctx.restore();
       }
 
-      // 2. Dual drifting translucent sunlight water caustics (zoom-adaptive grid keeps draw count constant at 0.42x!)
+      // 2. Dual drifting translucent sunlight water caustics (zoom-adaptive grid, no composite-mode thrash)
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = dark ? 'rgba(94, 234, 212, 0.08)' : 'rgba(255, 255, 255, 0.14)';
+      ctx.strokeStyle = dark ? 'rgba(125, 211, 252, 0.11)' : 'rgba(255, 255, 255, 0.18)';
       ctx.lineWidth = 2.5 / Math.max(0.45, cam.zoom);
       const step = Math.round(220 / Math.max(0.45, cam.zoom));
       const driftX = (this.waterTime * 14) % step;
@@ -939,14 +954,13 @@
       }
       ctx.restore();
 
-      // 5. Drifting luminous golden fireflies / pollen motes
+      // 5. Drifting luminous golden fireflies / pollen motes (drawn without switching composite mode)
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       for (const ff of this.fireflies) {
         const fx = ff.x + Math.cos(this.waterTime * 0.45 + ff.phase) * 38;
         const fy = ff.y + Math.sin(this.waterTime * 0.38 + ff.phase) * 32;
         if (fx < minX || fx > maxX || fy < minY || fy > maxY) continue;
-        const pulse = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(this.waterTime * 2.6 + ff.phase));
+        const pulse = 0.3 + 0.55 * (0.5 + 0.5 * Math.sin(this.waterTime * 2.6 + ff.phase));
         ctx.fillStyle = dark ? `rgba(167, 243, 208, ${pulse})` : `rgba(254, 249, 195, ${pulse})`;
         ctx.beginPath();
         ctx.arc(fx, fy, ff.r, 0, Math.PI * 2);
@@ -960,9 +974,8 @@
       const trail = p.trail;
       if (!trail || trail.length < 5 || p.speed < 25) return;
 
-      const count = Math.min(20, trail.length);
+      const count = Math.min(16, trail.length);
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
       for (let i = 1; i < count; i++) {
         const a = trail[i - 1];
@@ -1221,18 +1234,20 @@
     }
 
     drawParticlesAndPetals(ctx) {
-      // Glowing particles
-      ctx.save();
-      for (const pt of this.particles) {
-        const frac = Math.max(0, pt.life / pt.maxLife);
-        ctx.globalAlpha = frac;
-        ctx.globalCompositeOperation = pt.glow ? 'lighter' : 'source-over';
-        ctx.fillStyle = pt.color;
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r * (0.4 + frac * 0.6), 0, Math.PI * 2);
-        ctx.fill();
+      // Batched glowing particles (single composite state, zero per-particle blend thrash!)
+      if (this.particles.length) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const pt of this.particles) {
+          const frac = Math.max(0, pt.life / pt.maxLife);
+          ctx.globalAlpha = frac;
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r * (0.4 + frac * 0.6), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.restore();
 
       // Spinning lotus petals
       ctx.save();
