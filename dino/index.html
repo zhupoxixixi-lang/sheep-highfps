@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Dino 144Hz+ · 原生满帧高刷魔改版</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <a class="hub-back-link" href="../index.html" aria-label="返回 240Hz 游戏厅">← 大厅</a>
+        <span class="brand-badge" aria-hidden="true">DINO</span>
+        <div>
+          <h1>Chrome 小恐龙 · 原生满帧魔改版</h1>
+          <p class="subtitle">纯 Delta-Time 物理引擎 · 修复原版 144Hz 加速度耦合与像素截断抖动</p>
+        </div>
+      </div>
+
+      <div class="telemetry-strip" aria-live="off">
+        <div class="metric">
+          <span class="metric-label">实时帧率</span>
+          <strong id="hud-fps" class="metric-value">-- FPS</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">帧耗时</span>
+          <strong id="hud-ft" class="metric-value">-- ms</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">当前速度</span>
+          <strong id="hud-speed" class="metric-value">6.00</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">物理模式</span>
+          <strong id="hud-mode" class="metric-value accent">真高刷</strong>
+        </div>
+        <canvas id="sparkline" class="sparkline" width="112" height="32" aria-label="帧耗时曲线"></canvas>
+      </div>
+    </header>
+
+    <section class="stage-card" id="stage-card">
+      <div class="stage-header">
+        <span id="status-pill" class="status-pill">按 空格 / ↑ 开始跳跃 · ↓ 空中急坠或低头跑</span>
+        <div class="stage-actions">
+          <button type="button" id="btn-hitbox" class="chip-btn" aria-pressed="false" title="快捷键 B">
+            碰撞盒 (B)
+          </button>
+          <button type="button" id="btn-god" class="chip-btn" aria-pressed="false" title="快捷键 G">
+            无敌练习 (G)
+          </button>
+          <button type="button" id="btn-pause" class="chip-btn" aria-pressed="false" title="快捷键 P">
+            暂停 (P)
+          </button>
+        </div>
+      </div>
+
+      <div
+        id="game-container"
+        class="game-container"
+        role="application"
+        tabindex="0"
+        aria-label="高帧率恐龙跑酷游戏画布，按空格或上方向键跳跃，下方向键下蹲"
+      >
+        <canvas id="game-canvas" class="game-canvas" width="900" height="220"></canvas>
+        <span id="a11y-live" class="sr-only" aria-live="assertive"></span>
+      </div>
+
+      <div class="stage-footer">
+        <div class="key-hints">
+          <span><kbd>Space</kbd> / <kbd>↑</kbd> 可变高跳跃</span>
+          <span><kbd>↓</kbd> 急坠 / 下蹲</span>
+          <span><kbd>R</kbd> / <kbd>Enter</kbd> 重开</span>
+          <span>双击画布右上角 <code>HI</code> 清零最高分</span>
+          <span id="gamepad-status" class="gamepad-pill" hidden>手柄已连接</span>
+        </div>
+        <div class="touch-bar" aria-label="触控按键">
+          <button type="button" id="touch-duck" class="touch-btn">↓ 下蹲 / 急坠</button>
+          <button type="button" id="touch-jump" class="touch-btn primary">↑ 跳跃 / 开始</button>
+        </div>
+      </div>
+    </section>
+
+    <details class="workbench" id="workbench" open>
+      <summary class="workbench-summary">
+        <span class="workbench-title">逆向实验台 &amp; 魔改参数面板</span>
+        <span class="summary-hint">可切换原版 Bug 对比、模拟锁帧、调整物理与无障碍提示音</span>
+      </summary>
+
+      <div class="workbench-grid">
+        <fieldset class="panel">
+          <legend>帧率与物理内核</legend>
+
+          <label class="field-row" for="opt-physics-mode">
+            <span>物理积分模式</span>
+            <select id="opt-physics-mode">
+              <option value="true-dt" selected>原生满帧（修复全部高刷 Bug）</option>
+              <option value="chrome-legacy">Chrome 原版缺陷模拟（加速度耦合 + floor 截断）</option>
+            </select>
+          </label>
+
+          <label class="field-row" for="opt-fps-cap">
+            <span>模拟刷新率上限（直观对比流畅度）</span>
+            <select id="opt-fps-cap">
+              <option value="0" selected>无限制（跟随显示器原生刷新率）</option>
+              <option value="144">模拟 144 FPS</option>
+              <option value="60">模拟 60 FPS</option>
+              <option value="30">模拟 30 FPS（老 Flash 手感）</option>
+            </select>
+          </label>
+
+          <label class="check-row" for="opt-subpixel">
+            <input type="checkbox" id="opt-subpixel" class="visually-hidden-fallback" checked>
+            <span>启用亚像素平滑位移（关闭则按整数像素对齐）</span>
+          </label>
+
+          <label class="check-row" for="opt-particles">
+            <input type="checkbox" id="opt-particles" class="visually-hidden-fallback" checked>
+            <span>高刷尘土粒子特效（奔跑与落地反馈）</span>
+          </label>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend>手感调校与魔改</legend>
+
+          <label class="slider-row" for="opt-base-speed">
+            <div class="slider-head">
+              <span>初始速度（原版 6.0）</span>
+              <output id="val-base-speed" for="opt-base-speed">6.0</output>
+            </div>
+            <input type="range" id="opt-base-speed" min="3" max="12" step="0.5" value="6">
+          </label>
+
+          <label class="slider-row" for="opt-max-speed">
+            <div class="slider-head">
+              <span>最高速度（原版 13.0）</span>
+              <output id="val-max-speed" for="opt-max-speed">13.0</output>
+            </div>
+            <input type="range" id="opt-max-speed" min="9" max="24" step="0.5" value="13">
+          </label>
+
+          <label class="slider-row" for="opt-gravity">
+            <div class="slider-head">
+              <span>重力加速度（原版 0.60）</span>
+              <output id="val-gravity" for="opt-gravity">0.60</output>
+            </div>
+            <input type="range" id="opt-gravity" min="0.25" max="1.10" step="0.05" value="0.60">
+          </label>
+
+          <div class="btn-row">
+            <button type="button" id="btn-preset-normal" class="mini-btn">还原 Chrome 原版数值</button>
+            <button type="button" id="btn-preset-turbo" class="mini-btn">极速狂飙预设</button>
+          </div>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend>Chrome 隐藏功能与显示</legend>
+
+          <label class="check-row" for="opt-hitboxes">
+            <input type="checkbox" id="opt-hitboxes" class="visually-hidden-fallback">
+            <span>显示双阶段碰撞盒（虚线粗筛 + 红/绿精准子盒）</span>
+          </label>
+
+          <label class="check-row" for="opt-slow-mode">
+            <input type="checkbox" id="opt-slow-mode" class="visually-hidden-fallback">
+            <span>慢速模式（复刻 Chrome 隐藏 Slow Mode）</span>
+          </label>
+
+          <label class="check-row" for="opt-audio-cues">
+            <input type="checkbox" id="opt-audio-cues" class="visually-hidden-fallback">
+            <span>听声辨障（双三角波脚步节拍 + 对数提前量跳起提示音）</span>
+          </label>
+
+          <label class="check-row" for="opt-sfx">
+            <input type="checkbox" id="opt-sfx" class="visually-hidden-fallback" checked>
+            <span>启用复古 8-bit 合成音效</span>
+          </label>
+
+          <label class="field-row" for="opt-theme">
+            <span>昼夜主题模式</span>
+            <select id="opt-theme">
+              <option value="auto" selected>自动昼夜循环（每 700 分反转 12 秒）</option>
+              <option value="day">锁定白天</option>
+              <option value="night">锁定夜晚（含月相与星空）</option>
+            </select>
+          </label>
+        </fieldset>
+      </div>
+
+      <section class="diff-note" aria-label="修复清单">
+        <h2>相对 Chrome 158 原版（REA 逆向观测）的关键修复</h2>
+        <ul>
+          <li><strong>修复加速度帧率耦合：</strong>原版 <code>currentSpeed += acceleration</code> 按帧累加，144Hz 加速快 2.4 倍；现改为按 60Hz 基准乘 <code>dtFrames</code>。</li>
+          <li><strong>修复高刷 <code>Math.floor</code> 掉速抖动：</strong>原版每帧对位移取整，144Hz 下 <code>floor(6 × 0.417) = 2</code> 丢弃 ~20% 速度；现全程浮点积分 + 梯形中点跳跃积分，30/60/144/240Hz 跳高与路程误差 &lt; 0.1%。</li>
+          <li><strong>修复昼夜渐变耦合与切屏瞬移：</strong>月亮淡入淡出乘 <code>dtFrames</code>，且单帧 <code>dt</code> 限幅 50ms + 失焦自动暂停。</li>
+        </ul>
+      </section>
+    </details>
+  </main>
+
+  <script defer src="src/config.js"></script>
+  <script defer src="src/physics.js"></script>
+  <script defer src="src/sprites.js"></script>
+  <script defer src="src/audio.js"></script>
+  <script defer src="src/engine.js"></script>
+  <script defer src="src/main.js"></script>
+</body>
+</html>
