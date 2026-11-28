@@ -28,7 +28,7 @@
       this.settings = {
         xrayMode: false,
         showOcclusionCount: false,
-        fpsCap: 0, // 0 = uncapped native display refresh rate
+        fpsCap: 60, // Default locked 60 FPS for steady pacing & low power (unlockable in workbench)
         autoPlay: false,
         sfxEnabled: true,
         maxSlots: 7,
@@ -890,13 +890,21 @@
     startLoop() {
       this.lastFrameTs = performance.now();
       this.lastRenderedTs = this.lastFrameTs;
+      this.nextFrameDueTs = 0;
 
       const tick = (now) => {
         this.rafId = requestAnimationFrame(tick);
 
         if (this.settings.fpsCap > 0) {
           const minInterval = 1000 / this.settings.fpsCap;
-          if (now - this.lastRenderedTs < minInterval - 0.35) return;
+          if (!this.nextFrameDueTs) this.nextFrameDueTs = now;
+          if (now + 1.6 < this.nextFrameDueTs) return;
+          this.nextFrameDueTs += minInterval;
+          if (this.nextFrameDueTs < now - minInterval) {
+            this.nextFrameDueTs = now + minInterval;
+          }
+        } else {
+          this.nextFrameDueTs = 0;
         }
 
         const rawDt = now - this.lastFrameTs;
