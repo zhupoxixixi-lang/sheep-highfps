@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220">
+  <defs>
+    <linearGradient id="gfBody" x1="100%" y1="30%" x2="0%" y2="70%">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="28%" stop-color="#fb923c"/>
+      <stop offset="68%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#c2410c"/>
+    </linearGradient>
+    <linearGradient id="gfVeil" x1="100%" y1="50%" x2="0%" y2="50%">
+      <stop offset="0%" stop-color="#fdba74" stop-opacity="0.92"/>
+      <stop offset="55%" stop-color="#fed7aa" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#fff7ed" stop-opacity="0.38"/>
+    </linearGradient>
+    <radialGradient id="gfCrown" cx="72%" cy="50%" r="40%">
+      <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- Translucent gossamer twin butterfly veil tail -->
+  <g stroke="#9a3412" stroke-opacity="0.65" stroke-width="1.8">
+    <path d="M138,110 C106,74 68,38 22,52 C34,74 52,84 44,96 C26,96 14,104 10,110 C14,116 26,124 44,124 C52,136 34,146 22,168 C68,182 106,146 138,110 Z"
+          fill="url(#gfVeil)"/>
+    <!-- Delicate golden fin rays -->
+    <g fill="none" stroke="#f97316" stroke-opacity="0.48" stroke-width="1.4" stroke-linecap="round">
+      <path d="M132,107 C98,84 62,64 32,62"/>
+      <path d="M130,109 C94,94 60,82 38,84"/>
+      <path d="M132,113 C98,136 62,156 32,158"/>
+      <path d="M130,111 C94,126 60,138 38,136"/>
+    </g>
+    <!-- Flowing silk pectoral fins -->
+    <path d="M226,76 C214,42 184,26 164,34 C174,56 184,72 204,84 Z" fill="url(#gfVeil)"/>
+    <path d="M226,144 C214,178 184,194 164,186 C174,164 184,148 204,136 Z" fill="url(#gfVeil)"/>
+  </g>
+  <!-- Plump fantail goldfish body -->
+  <path d="M302,110 C302,136 270,158 226,158 C184,158 148,136 132,110 C148,84 184,62 226,62 C270,62 302,84 302,110 Z"
+        fill="url(#gfBody)" stroke="#7c2d12" stroke-width="2.6"/>
+  <!-- Shimmering gold scalloped scale texture -->
+  <g fill="none" stroke="#fef08a" stroke-opacity="0.52" stroke-width="1.5">
+    <path d="M180,92 A12,12 0 0 1 180,108 M180,112 A12,12 0 0 1 180,128"/>
+    <path d="M202,84 A13,13 0 0 1 202,102 M202,102 A13,13 0 0 1 202,120 M202,120 A13,13 0 0 1 202,138"/>
+    <path d="M224,80 A13,13 0 0 1 224,98 M224,98 A13,13 0 0 1 224,116 M224,116 A13,13 0 0 1 224,134"/>
+    <path d="M246,84 A13,13 0 0 1 246,102 M246,102 A13,13 0 0 1 246,120 M246,120 A13,13 0 0 1 246,138"/>
+  </g>
+  <!-- Translucent dorsal fin ribbon -->
+  <path d="M228,110 C196,98 164,104 136,110 C164,118 196,120 228,110 Z"
+        fill="#fff7ed" fill-opacity="0.65" stroke="#c2410c" stroke-opacity="0.5" stroke-width="1.4"/>
+  <ellipse cx="242" cy="110" rx="46" ry="26" fill="url(#gfCrown)"/>
+  <!-- Expressive goldfish eyes -->
+  <circle cx="272" cy="84" r="10.5" fill="#fffbeb" stroke="#7c2d12" stroke-width="2"/>
+  <circle cx="275" cy="84" r="6" fill="#0f172a"/>
+  <circle cx="277" cy="81.5" r="2.5" fill="#ffffff"/>
+  <circle cx="272" cy="136" r="10.5" fill="#fffbeb" stroke="#7c2d12" stroke-width="2"/>
+  <circle cx="275" cy="136" r="6" fill="#0f172a"/>
+  <circle cx="277" cy="133.5" r="2.5" fill="#ffffff"/>
+</svg>

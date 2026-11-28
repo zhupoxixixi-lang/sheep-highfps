@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" width="420" height="300">
+  <defs>
+    <radialGradient id="whaleBody" cx="62%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="42%" stop-color="#0284c7"/>
+      <stop offset="78%" stop-color="#0369a1"/>
+      <stop offset="100%" stop-color="#0c4a6e"/>
+    </radialGradient>
+    <linearGradient id="whaleFin" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0369a1"/>
+      <stop offset="75%" stop-color="#0c4a6e"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.82"/>
+    </linearGradient>
+  </defs>
+  <!-- Sweeping ocean-whale pectoral flippers & scalloped tail fluke -->
+  <g stroke="#082f49" stroke-width="3" stroke-linejoin="round">
+    <path d="M278,98 C254,36 208,14 166,24 C186,62 204,88 214,108 Z" fill="url(#whaleFin)"/>
+    <path d="M278,202 C254,264 208,286 166,276 C186,238 204,212 214,192 Z" fill="url(#whaleFin)"/>
+    <!-- Broad graceful tail fluke -->
+    <path d="M84,150 C62,110 38,76 12,68 C22,106 38,132 48,150 C38,168 22,194 12,232 C38,224 62,190 84,150 Z" fill="url(#whaleFin)"/>
+    <!-- Massive graceful sapphire whale torso -->
+    <path d="M402,150 C402,198 346,232 268,230 C190,228 118,194 74,164 L74,136 C118,106 190,72 268,70 C346,68 402,102 402,150 Z"
+          fill="url(#whaleBody)"/>
+  </g>
+  <!-- Mythical Guofeng starlight wave & cloud-scroll markings (祥云星纹) -->
+  <g fill="none" stroke="#bae6fd" stroke-opacity="0.62" stroke-width="2.6" stroke-linecap="round">
+    <path d="M322,112 C292,102 264,116 244,110 C224,104 206,120 184,118"/>
+    <path d="M322,188 C292,198 264,184 244,190 C224,196 206,180 184,182"/>
+    <path d="M286,150 C258,134 226,136 204,150 C226,164 258,166 286,150 Z" stroke="#e0f2fe" stroke-opacity="0.48" stroke-width="2"/>
+  </g>
+  <!-- Glowing starlight speckles along back -->
+  <g fill="#fef9c3" fill-opacity="0.82">
+    <circle cx="294" cy="134" r="3.5"/>
+    <circle cx="268" cy="166" r="3"/>
+    <circle cx="242" cy="142" r="4"/>
+    <circle cx="212" cy="158" r="3"/>
+    <circle cx="176" cy="146" r="2.8"/>
+    <circle cx="146" cy="156" r="2.5"/>
+  </g>
+  <!-- Blowhole ripple shimmer -->
+  <ellipse cx="320" cy="150" rx="14" ry="8" fill="#082f49" fill-opacity="0.55" stroke="#bae6fd" stroke-width="2"/>
+  <path d="M312,150 Q320,145 328,150" fill="none" stroke="#ffffff" stroke-width="1.8"/>
+  <!-- Gentle soulful eyes -->
+  <circle cx="348" cy="98" r="9.5" fill="#e0f2fe" stroke="#082f49" stroke-width="2.2"/>
+  <circle cx="350.5" cy="98" r="5" fill="#082f49"/>
+  <circle cx="352" cy="96" r="2" fill="#ffffff"/>
+  <circle cx="348" cy="202" r="9.5" fill="#e0f2fe" stroke="#082f49" stroke-width="2.2"/>
+  <circle cx="350.5" cy="202" r="5" fill="#082f49"/>
+  <circle cx="352" cy="200" r="2" fill="#ffffff"/>
+</svg>
