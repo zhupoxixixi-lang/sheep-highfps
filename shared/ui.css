@@ -1,0 +1,1040 @@
+/*
+ * shared/ui.css — 大厅与三款游戏共用的设计 Token 与通用组件
+ * 引入顺序：shared/ui.css 必须在各页面自己的 CSS 之前。
+ * 约定：<html> 可带 data-theme="light|dark"（缺省跟随系统），
+ *       <body> 带 data-game="sheep|dino|dragon"（大厅不带，使用墨蓝强调色）。
+ * 组件类统一以 ui- 前缀命名；后代元素选择器包在 :where() 里，方便各游戏覆盖。
+ * 性能：不使用 backdrop-filter、大面积模糊或阴影动画；动画只用 transform / opacity。
+ */
+
+/* ========== 1. Token：浅色（默认） ========== */
+:root {
+  color-scheme: light dark;
+
+  /* 中性色：暖灰纸感 */
+  --c-bg: #f6f5f2;
+  --c-surface: #ffffff;
+  --c-surface-2: #efede8;
+  --c-border: #e2dfd8;
+  --c-text: #1f2328;
+  --c-text-2: #50565f;
+  --c-text-3: #6b717b;
+
+  /* 语义色 */
+  --c-danger: #c93c3c;
+  --c-warn: #a8690c;
+  --c-success: #2a7f4f;
+
+  /* 强调色：每个页面只覆盖这两个 */
+  --c-accent: #2d5b8c;
+  --c-on-accent: #ffffff;
+
+  /* 浮层 */
+  --c-scrim: rgb(20 22 26 / 0.42);
+  --c-cooldown: rgb(31 35 40 / 0.3);
+
+  /* 圆角 */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+
+  /* 间距 */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+
+  /* 阴影：只用一级柔影；--shadow-2 只给抽屉 / 弹窗 / toast 这类浮层 */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px rgb(0 0 0 / 0.05);
+  --shadow-2: 0 2px 6px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.12);
+
+  /* 字体 */
+  --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-num: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --fs-xs: 12px;
+  --fs-hint: 13px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-title: 22px;
+  --fs-xl: 28px;
+  --fw-regular: 400;
+  --fw-medium: 600;
+  --fw-bold: 700;
+
+  /* 控件 */
+  --control-h: 40px;
+  --control-h-lg: 44px;
+  --dur: 140ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* ========== 2. Token：深色（系统深色 或 data-theme="dark"） ========== */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --c-bg: #14161a;
+    --c-surface: #1c1f24;
+    --c-surface-2: #252930;
+    --c-border: #30353d;
+    --c-text: #e8eaed;
+    --c-text-2: #a7adb6;
+    --c-text-3: #868d97;
+    --c-danger: #f07a7a;
+    --c-warn: #e5a54b;
+    --c-success: #6cc792;
+    --c-accent: #8fb4e0;
+    --c-on-accent: #0d1b2c;
+    --c-scrim: rgb(0 0 0 / 0.55);
+    --c-cooldown: rgb(0 0 0 / 0.45);
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.2);
+    --shadow-2: 0 2px 6px rgb(0 0 0 / 0.35), 0 12px 32px rgb(0 0 0 / 0.4);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-bg: #14161a;
+  --c-surface: #1c1f24;
+  --c-surface-2: #252930;
+  --c-border: #30353d;
+  --c-text: #e8eaed;
+  --c-text-2: #a7adb6;
+  --c-text-3: #868d97;
+  --c-danger: #f07a7a;
+  --c-warn: #e5a54b;
+  --c-success: #6cc792;
+  --c-accent: #8fb4e0;
+  --c-on-accent: #0d1b2c;
+  --c-scrim: rgb(0 0 0 / 0.55);
+  --c-cooldown: rgb(0 0 0 / 0.45);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.2);
+  --shadow-2: 0 2px 6px rgb(0 0 0 / 0.35), 0 12px 32px rgb(0 0 0 / 0.4);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control-h: 44px;
+  }
+}
+
+/* ========== 3. 每款游戏的强调色（<body data-game="...">） ========== */
+[data-game="sheep"]  { --c-accent: #357a31; --c-on-accent: #ffffff; }
+[data-game="dino"]   { --c-accent: #a85a22; --c-on-accent: #ffffff; }
+[data-game="dragon"] { --c-accent: #17766e; --c-on-accent: #ffffff; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) [data-game="sheep"]  { --c-accent: #7cc977; --c-on-accent: #0e1a0d; }
+  :root:not([data-theme="light"]) [data-game="dino"]   { --c-accent: #f0a066; --c-on-accent: #2a1405; }
+  :root:not([data-theme="light"]) [data-game="dragon"] { --c-accent: #5fd0c3; --c-on-accent: #06201d; }
+}
+:root[data-theme="dark"] [data-game="sheep"]  { --c-accent: #7cc977; --c-on-accent: #0e1a0d; }
+:root[data-theme="dark"] [data-game="dino"]   { --c-accent: #f0a066; --c-on-accent: #2a1405; }
+:root[data-theme="dark"] [data-game="dragon"] { --c-accent: #5fd0c3; --c-on-accent: #06201d; }
+
+/* 由强调色派生的 Token：声明在 body 上，才能拿到 data-game 覆盖后的 --c-accent */
+body {
+  --c-accent-soft: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  --c-accent-hover: color-mix(in srgb, var(--c-accent) 86%, var(--c-text));
+}
+
+/* ========== 4. 基础 ========== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+  line-height: 1.5;
+  accent-color: var(--c-accent);
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(h1, h2, h3, h4, p) {
+  margin: 0;
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
+.ui-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 线性图标：<svg class="ui-icon" viewBox="0 0 24 24">…</svg> */
+.ui-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 仅精确指针 + 可悬停设备显示（快捷键提示、<kbd>） */
+@media (hover: none), (pointer: coarse) {
+  .ui-kbd-only { display: none !important; }
+}
+/* hidden 属性对带 display 的 ui- 组件同样生效（例如 .ui-field、.ui-btn、.ui-tool） */
+[class*="ui-"][hidden] {
+  display: none !important;
+}
+
+/* 仅触屏设备显示（触控按钮） */
+@media (pointer: fine), (pointer: none) {
+  .ui-touch-only { display: none !important; }
+}
+
+.ui-kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 5px;
+  border: 1px solid var(--c-border);
+  border-bottom-width: 2px;
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-text-2);
+  font: var(--fw-medium) var(--fs-xs) / 1.5 var(--font-num);
+  text-align: center;
+}
+
+/* ========== 5. 页面骨架：顶栏 + 舞台 + 底部操作区 ========== */
+.ui-shell {
+  width: 100%;
+  max-width: var(--shell-max, 760px);
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding:
+    max(var(--s-2), env(safe-area-inset-top))
+    max(var(--s-4), env(safe-area-inset-right))
+    max(var(--s-4), env(safe-area-inset-bottom))
+    max(var(--s-4), env(safe-area-inset-left));
+}
+
+.ui-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 52px;
+}
+
+.ui-topbar__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-topbar__actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.ui-topbar__back {
+  flex: none;
+  padding-left: 10px;
+}
+
+@media (max-width: 640px) {
+  .ui-topbar__title { font-size: 17px; }
+}
+@media (max-width: 360px) {
+  .ui-topbar__back-text { display: none; }
+}
+
+.ui-stage {
+  position: relative;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  background: var(--c-surface);
+  overflow: hidden;
+}
+
+:where(.ui-stage) > canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+/* ========== 6. 按钮 ========== */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 var(--s-4);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font-sans);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.ui-btn:hover {
+  border-color: var(--c-text-3);
+}
+
+.ui-btn--primary {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+}
+
+.ui-btn--primary:hover {
+  border-color: var(--c-accent-hover);
+  background: var(--c-accent-hover);
+}
+
+.ui-btn--secondary {
+  /* 与默认 .ui-btn 相同，写出来便于语义化 */
+  background: var(--c-surface-2);
+}
+
+.ui-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--c-text-2);
+}
+
+.ui-btn--ghost:hover {
+  border-color: transparent;
+  background: var(--c-surface-2);
+  color: var(--c-text);
+}
+
+.ui-btn--icon {
+  width: var(--control-h);
+  padding: 0;
+}
+
+.ui-btn--lg {
+  height: max(var(--control-h-lg), var(--control-h));
+}
+
+.ui-btn--lg.ui-btn--icon {
+  width: max(var(--control-h-lg), var(--control-h));
+}
+
+.ui-btn--block {
+  width: 100%;
+}
+
+.ui-btn:disabled,
+.ui-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* 开关类按钮（音效等）：aria-pressed="true" 时高亮 */
+.ui-btn[aria-pressed="true"] {
+  color: var(--c-accent);
+}
+
+/* ========== 7. 分段选择器 ========== */
+.ui-segmented {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-self: center; /* 在 flex 列布局里不被拉伸；需要通栏时加 --block */
+}
+
+.ui-segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.ui-segmented--block {
+  display: flex;
+  width: 100%;
+  align-self: stretch;
+}
+
+.ui-segmented__item {
+  flex: 1 0 auto;
+  height: 34px;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: calc(var(--r-md) - 3px);
+  background: transparent;
+  color: var(--c-text-2);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.ui-segmented__item:hover {
+  color: var(--c-text);
+}
+
+/* 触屏：选项达到 44px 触控目标（S1） */
+@media (pointer: coarse) {
+  .ui-segmented { padding: 2px; }
+  .ui-segmented__item {
+    height: 44px;
+    border-radius: calc(var(--r-md) - 2px);
+  }
+}
+
+.ui-segmented__item[aria-selected="true"],
+.ui-segmented__item[aria-pressed="true"],
+.ui-segmented__item.is-active {
+  background: var(--c-surface);
+  color: var(--c-text);
+  box-shadow: var(--shadow-1);
+}
+
+/* ========== 8. 道具 / 技能按钮 ========== */
+.ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+.ui-tool {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 64px;
+  min-height: 56px;
+  padding: 6px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: var(--fw-medium) var(--fs-xs) / 1.2 var(--font-sans);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+
+.ui-tool:hover {
+  border-color: var(--c-accent);
+}
+
+.ui-tool[aria-pressed="true"],
+.ui-tool.is-active {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+}
+
+.ui-tool__icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font-size: 22px;
+  line-height: 1;
+}
+
+:where(.ui-tool__icon) > svg {
+  width: 24px;
+  height: 24px;
+}
+
+.ui-tool__label {
+  white-space: nowrap;
+}
+
+.ui-tool__count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+  font: var(--fw-bold) var(--fs-xs) / 18px var(--font-num);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ui-tool__count:empty {
+  display: none;
+}
+
+/* 冷却遮罩：加 .is-cooling，并用 style.setProperty('--cd', 剩余比例 0~1) 更新 */
+.ui-tool.is-cooling::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(var(--c-cooldown) calc(var(--cd, 1) * 360deg), transparent 0);
+  pointer-events: none;
+}
+
+.ui-tool:disabled,
+.ui-tool[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ========== 9. 徽标 / 状态 / 提示 ========== */
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font: var(--fw-medium) var(--fs-xs) / 1 var(--font-sans);
+  white-space: nowrap;
+}
+
+.ui-badge--accent  { background: var(--c-accent-soft); color: var(--c-text); }
+.ui-badge--danger  { background: color-mix(in srgb, var(--c-danger) 14%, transparent); color: var(--c-danger); }
+.ui-badge--success { background: color-mix(in srgb, var(--c-success) 14%, transparent); color: var(--c-success); }
+.ui-badge--warn    { background: color-mix(in srgb, var(--c-warn) 16%, transparent); color: var(--c-warn); }
+
+.ui-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+
+.ui-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ui-stat__label {
+  color: var(--c-text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
+
+.ui-stat__value {
+  color: var(--c-text);
+  font: var(--fw-medium) var(--fs-md) / 1.3 var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-hint {
+  min-height: 1.5em;
+  color: var(--c-text-2);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* toast：由 ui.js 的 showToast() 创建 */
+.ui-toast-region {
+  position: fixed;
+  inset: auto auto max(var(--s-5), calc(env(safe-area-inset-bottom) + var(--s-4))) 50%;
+  z-index: 1000;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ui-toast {
+  padding: var(--s-2) 14px;
+  border-radius: var(--r-pill);
+  background: var(--c-text);
+  color: var(--c-bg);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-hint);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.ui-toast.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* ========== 10. 性能遥测（默认隐藏，开发者模式才显示） ========== */
+:root:not([data-devmode="on"]) :is(.ui-telemetry, .ui-dev-only) {
+  display: none !important;
+}
+
+.ui-telemetry {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-2);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 24px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--c-surface) 88%, transparent);
+  color: var(--c-text-2);
+  font: var(--fw-medium) var(--fs-xs) / 1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.ui-telemetry--left {
+  right: auto;
+  left: var(--s-2);
+}
+
+.ui-telemetry__item {
+  white-space: nowrap;
+}
+
+:where(.ui-telemetry) canvas {
+  display: block;
+  width: 56px;
+  height: 14px;
+}
+
+/* ========== 11. 设置抽屉（<dialog class="ui-drawer">） ========== */
+.ui-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(360px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--c-border);
+  background: var(--c-surface);
+  color: var(--c-text);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+.ui-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  animation: ui-drawer-in-right var(--dur) var(--ease);
+}
+
+.ui-drawer::backdrop {
+  background: rgb(20 22 26 / 0.42);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ui-drawer::backdrop { background: rgb(0 0 0 / 0.55); }
+}
+:root[data-theme="dark"] .ui-drawer::backdrop { background: rgb(0 0 0 / 0.55); }
+
+@media (max-width: 640px) {
+  .ui-drawer {
+    inset: auto 0 0 0;
+    width: 100%;
+    height: auto;
+    max-height: 80dvh;
+    border-left: 0;
+    border-top: 1px solid var(--c-border);
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
+
+  .ui-drawer[open] {
+    animation-name: ui-drawer-in-up;
+  }
+}
+
+@keyframes ui-drawer-in-right {
+  from { transform: translateX(24px); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+@keyframes ui-drawer-in-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+/* 打开抽屉 / 弹窗时锁住页面滚动 */
+:root:has(.ui-drawer[open], dialog.ui-modal[open]) {
+  overflow: hidden;
+}
+
+.ui-drawer__header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.ui-drawer__title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.ui-drawer__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s-2) var(--s-4) max(var(--s-5), env(safe-area-inset-bottom));
+}
+
+.ui-drawer__footer {
+  flex: none;
+  display: flex;
+  gap: var(--s-2);
+  justify-content: flex-end;
+  padding: var(--s-3) var(--s-4) max(var(--s-3), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--c-border);
+}
+
+/* 抽屉里的分组 */
+.ui-group {
+  padding: var(--s-3) 0;
+}
+
+.ui-group + .ui-group {
+  border-top: 1px solid var(--c-border);
+}
+
+.ui-group__title {
+  margin: 0 0 var(--s-1);
+  color: var(--c-text-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  letter-spacing: 0.02em;
+}
+
+/* 折叠的说明区（关于 / 技术说明） */
+.ui-group > details > summary {
+  cursor: pointer;
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+  padding: var(--s-2) 0;
+}
+
+.ui-prose {
+  color: var(--c-text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+}
+
+:where(.ui-prose) p + p {
+  margin-top: var(--s-2);
+}
+
+/* 一个设置项：左侧标题 + 一行说明，右侧控件 */
+.ui-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 48px;
+  padding: var(--s-1) 0;
+  cursor: pointer;
+}
+
+.ui-field--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s-2);
+}
+
+.ui-field__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ui-field__label {
+  color: var(--c-text);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+
+.ui-field__hint {
+  color: var(--c-text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.ui-field__value {
+  color: var(--c-text-2);
+  font: var(--fs-xs) / 1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 开关：<input type="checkbox" class="ui-switch" role="switch"> */
+.ui-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.ui-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--c-surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform var(--dur) var(--ease);
+}
+
+.ui-switch:checked {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+}
+
+.ui-switch:checked::before {
+  transform: translateX(16px);
+  background: var(--c-on-accent);
+}
+
+.ui-switch:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 下拉框 */
+.ui-select {
+  flex: none;
+  max-width: 60%;
+  height: 36px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: var(--fs-sm) / 1 var(--font-sans);
+  cursor: pointer;
+}
+
+/* 数字输入（自定义关卡参数） */
+.ui-input {
+  width: 88px;
+  height: 36px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: var(--fs-sm) / 1 var(--font-num);
+}
+
+/* 滑块 */
+.ui-range {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--c-accent);
+  cursor: pointer;
+}
+
+/* ========== 12. 结算 / 提示弹窗 ========== */
+/* 用法 A：<dialog class="ui-modal">（配合 ui.js 的 initDialog，进入顶层）
+   用法 B：<div class="ui-overlay"><div class="ui-modal">…</div></div> 盖在 .ui-stage 上 */
+.ui-modal {
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--s-5);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  background: var(--c-surface);
+  color: var(--c-text);
+  box-shadow: var(--shadow-2);
+  text-align: center;
+  overflow: auto;
+}
+
+dialog.ui-modal {
+  margin: auto;
+}
+
+dialog.ui-modal[open] {
+  animation: ui-modal-in var(--dur) var(--ease);
+}
+
+dialog.ui-modal::backdrop {
+  background: rgb(20 22 26 / 0.42);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) dialog.ui-modal::backdrop { background: rgb(0 0 0 / 0.55); }
+}
+:root[data-theme="dark"] dialog.ui-modal::backdrop { background: rgb(0 0 0 / 0.55); }
+
+@keyframes ui-modal-in {
+  from { transform: scale(0.97); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+.ui-modal__title {
+  margin: 0 0 var(--s-2);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-bold);
+  line-height: 1.3;
+}
+
+.ui-modal__text {
+  margin: 0 0 var(--s-5);
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.ui-modal__stats {
+  display: flex;
+  justify-content: center;
+  gap: var(--s-5);
+  margin: 0 0 var(--s-5);
+}
+
+.ui-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+}
+
+:where(.ui-modal__actions) > .ui-btn {
+  flex: 1 1 120px;
+  height: max(var(--control-h-lg), var(--control-h));
+}
+
+.ui-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding: var(--s-4);
+  background: var(--c-scrim);
+}
+
+.ui-overlay[hidden] {
+  display: none;
+}
+
+.ui-overlay > .ui-modal {
+  width: min(400px, 100%); /* 按舞台宽度收窄，避免手机上右侧溢出 */
+  max-height: 100%;
+}
+
+/* ========== 13. 动效偏好 ========== */
+@media (prefers-reduced-motion: reduce) {
+  .ui-drawer[open],
+  dialog.ui-modal[open] {
+    animation: none;
+  }
+
+  .ui-btn,
+  .ui-tool,
+  .ui-segmented__item,
+  .ui-switch,
+  .ui-switch::before,
+  .ui-toast {
+    transition: none;
+  }
+}

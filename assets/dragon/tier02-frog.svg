@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160">
+<rect x="22" y="30" width="70" height="22" rx="11" transform="rotate(-24 57 41)" fill="#357b3d"/>
+<rect x="22" y="108" width="70" height="22" rx="11" transform="rotate(24 57 119)" fill="#357b3d"/>
+<rect x="128" y="22" width="38" height="16" rx="8" transform="rotate(-38 147 30)" fill="#357b3d"/>
+<rect x="128" y="122" width="38" height="16" rx="8" transform="rotate(38 147 130)" fill="#357b3d"/>
+<ellipse cx="104" cy="80" rx="58" ry="48" fill="#4ea455"/>
+<ellipse cx="146" cy="80" rx="34" ry="38" fill="#4ea455"/>
+<circle cx="88" cy="62" r="8" fill="#357b3d"/><circle cx="80" cy="96" r="6" fill="#357b3d"/><circle cx="110" cy="102" r="5" fill="#357b3d"/>
+<circle cx="152" cy="50" r="15" fill="#4ea455"/><circle cx="152" cy="110" r="15" fill="#4ea455"/>
+<circle cx="154" cy="50" r="10" fill="#e4f3cb"/><circle cx="156.5" cy="50" r="5.5" fill="#161b22"/><circle cx="154" cy="110" r="10" fill="#e4f3cb"/><circle cx="156.5" cy="110" r="5.5" fill="#161b22"/>
+</svg>

@@ -2,200 +2,227 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="羊了个羊高刷">
-  <title>羊了个羊 · 240Hz 牧场高刷魔改版</title>
+  <meta name="apple-mobile-web-app-title" content="牧场三消">
+  <title>牧场三消</title>
+  <script>try{var t=localStorage.getItem('arcade.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+  <link rel="stylesheet" href="../shared/ui.css">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-  <main class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <a class="hub-back-link" href="../index.html" aria-label="返回 240Hz 游戏厅">← 大厅</a>
-        <span class="brand-badge" aria-hidden="true">SHEEP</span>
-        <div>
-          <h1>羊了个羊 · 240Hz 牧场高刷复刻版</h1>
-          <p class="subtitle">半格 DAG 遮挡 · 逆向必有解发牌算法 · 透视实验台与启发式 AI 提示</p>
-        </div>
-      </div>
-
-      <div class="telemetry-strip" aria-live="off">
-        <div class="metric">
-          <span class="metric-label">实时帧率</span>
-          <strong id="hud-fps" class="metric-value">-- FPS</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">帧耗时</span>
-          <strong id="hud-ft" class="metric-value">-- ms</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">剩余牌数</span>
-          <strong id="hud-rem" class="metric-value accent">18 / 18</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">当前可点</span>
-          <strong id="hud-click" class="metric-value">0</strong>
-        </div>
-        <canvas id="sparkline" class="sparkline" width="96" height="30" aria-label="帧耗时曲线"></canvas>
+<body data-game="sheep">
+  <main class="ui-shell sheep-shell">
+    <header class="ui-topbar">
+      <a class="ui-btn ui-btn--ghost ui-topbar__back" href="../index.html">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        <span class="ui-topbar__back-text">大厅</span>
+      </a>
+      <h1 class="ui-topbar__title">牧场三消</h1>
+      <div class="ui-topbar__actions">
+        <button class="ui-btn ui-btn--ghost ui-btn--icon sheep-sound" type="button" id="btn-sound" aria-pressed="true" aria-label="音效">
+          <svg class="ui-icon sheep-sound__on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+          <svg class="ui-icon sheep-sound__off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 10l4 4M21 10l-4 4"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-restart" aria-label="新开一局">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-settings" aria-label="设置">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
       </div>
     </header>
 
-    <div class="workspace-grid">
-      <section class="stage-card">
-        <div class="level-tabs" role="tablist" aria-label="关卡模式选择">
-          <button type="button" class="tab-btn active" data-level="level1" aria-selected="true">第一关·教学</button>
-          <button type="button" class="tab-btn" data-level="level2-classic" aria-selected="false">经典第二关</button>
-          <button type="button" class="tab-btn" data-level="level2-solvable" aria-selected="false">必有解二关</button>
-          <button type="button" class="tab-btn" data-level="custom" aria-selected="false">自定义关</button>
-        </div>
-
-        <div class="stage-meta">
-          <span id="level-desc" class="level-desc">18 张牌 · 3 种花色 · 3 层浅堆（经典热身）</span>
-          <div class="quick-toggles">
-            <button type="button" id="btn-xray" class="chip-btn" aria-pressed="false" title="快捷键 X">透视 X-Ray (X)</button>
-            <button type="button" id="btn-restart" class="chip-btn" title="快捷键 R">新开一局 (R)</button>
-          </div>
-        </div>
-
-        <div class="canvas-wrap">
-          <canvas id="sheep-canvas" class="sheep-canvas" width="680" height="720" aria-label="羊了个羊游戏画板"></canvas>
-        </div>
-
-        <div class="props-bar" aria-label="道具与辅助控制">
-          <button type="button" id="prop-remove3" class="prop-btn">
-            <span class="prop-title">移出 3 张</span>
-            <span id="badge-remove3" class="prop-badge">1</span>
-          </button>
-          <button type="button" id="prop-undo" class="prop-btn">
-            <span class="prop-title">撤回一步</span>
-            <span id="badge-undo" class="prop-badge">1</span>
-          </button>
-          <button type="button" id="prop-shuffle" class="prop-btn">
-            <span class="prop-title">随机洗牌</span>
-            <span id="badge-shuffle" class="prop-badge">1</span>
-          </button>
-          <button type="button" id="btn-hint" class="prop-btn accent">
-            <span class="prop-title">AI 提示</span>
-            <span class="prop-badge">H</span>
-          </button>
-          <button type="button" id="btn-autoplay" class="prop-btn" aria-pressed="false">
-            <span class="prop-title">AI 代打</span>
-            <span id="badge-autoplay" class="prop-badge">关</span>
-          </button>
-        </div>
-
-        <p id="hint-banner" class="hint-banner" aria-live="polite">
-          点击亮起的牌放入底部木槽，同花色满 3 张自动消除。按 <code>X</code> 可透视下层遮挡结构。
-        </p>
-      </section>
-
-      <aside class="side-column">
-        <details class="workbench" id="workbench" open>
-          <summary class="workbench-summary">
-            <span class="workbench-title">逆向实验台 &amp; 魔改面板</span>
-          </summary>
-
-          <div class="panel-stack">
-            <fieldset class="panel">
-              <legend>机制魔改与调试</legend>
-
-              <label class="check-row" for="opt-xray">
-                <input type="checkbox" id="opt-xray" class="visually-hidden-fallback">
-                <span>透视模式 X-Ray（半透明顶牌，看清底层盲堆）</span>
-              </label>
-
-              <label class="check-row" for="opt-occ-badge">
-                <input type="checkbox" id="opt-occ-badge" class="visually-hidden-fallback">
-                <span>显示 DAG 遮挡计数徽章（每张牌被几张上层牌压住）</span>
-              </label>
-
-              <label class="check-row" for="opt-unlimited">
-                <input type="checkbox" id="opt-unlimited" class="visually-hidden-fallback">
-                <span>无限道具练习模式（移出/撤回/洗牌不限次）</span>
-              </label>
-
-              <label class="check-row" for="opt-sfx">
-                <input type="checkbox" id="opt-sfx" class="visually-hidden-fallback" checked>
-                <span>启用木牌与三消合成音效</span>
-              </label>
-
-              <label class="field-row" for="opt-slots">
-                <span>底部卡槽容量（原版 7 格）</span>
-                <select id="opt-slots">
-                  <option value="7" selected>7 格（经典原版）</option>
-                  <option value="8">8 格（宽松 1 格）</option>
-                  <option value="9">9 格（解压畅玩）</option>
-                </select>
-              </label>
-
-              <label class="field-row" for="opt-fps-cap">
-                <span>帧率上限（默认锁 60 稳帧省电）</span>
-                <select id="opt-fps-cap">
-                  <option value="60" selected>锁定 60 FPS（稳帧省电·默认）</option>
-                  <option value="120">解锁 120 FPS</option>
-                  <option value="144">解锁 144 FPS</option>
-                  <option value="0">无限制（原生 144/240Hz）</option>
-                  <option value="30">模拟 30 FPS</option>
-                </select>
-              </label>
-            </fieldset>
-
-            <fieldset class="panel" id="custom-panel">
-              <legend>自定义关卡生成器</legend>
-
-              <label class="slider-row" for="opt-triples">
-                <div class="slider-head">
-                  <span>总三消组数（总牌数 = ×3）</span>
-                  <output id="val-triples" for="opt-triples">40 组 (120 张)</output>
-                </div>
-                <input type="range" id="opt-triples" min="6" max="90" step="2" value="40">
-              </label>
-
-              <label class="slider-row" for="opt-types">
-                <div class="slider-head">
-                  <span>花色种类（越多越难）</span>
-                  <output id="val-types" for="opt-types">10 种</output>
-                </div>
-                <input type="range" id="opt-types" min="3" max="16" step="1" value="10">
-              </label>
-
-              <label class="slider-row" for="opt-blinds">
-                <div class="slider-head">
-                  <span>两侧盲牌堆（每侧张数）</span>
-                  <output id="val-blinds" for="opt-blinds">9 张</output>
-                </div>
-                <input type="range" id="opt-blinds" min="0" max="24" step="3" value="9">
-              </label>
-
-              <label class="field-row" for="opt-gen-algo">
-                <span>发牌算法</span>
-                <select id="opt-gen-algo">
-                  <option value="solvable" selected>逆向拓扑构造（100% 保证有解）</option>
-                  <option value="classic-random">经典随机撒牌（可能出现地狱死局）</option>
-                </select>
-              </label>
-
-              <button type="button" id="btn-apply-custom" class="apply-btn">生成自定义关卡</button>
-            </fieldset>
-
-            <section class="algo-note">
-              <h2>为什么第二关那么难？</h2>
-              <p id="algo-status">当前关卡：教学热身关（逆向必有解构造）。</p>
-              <ul>
-                <li><strong>经典随机发牌</strong>只保证每种花色总数是 3 的倍数，但深层金字塔 + 左右盲牌堆容易形成拓扑环依赖，导致 7 格槽周转不开。</li>
-                <li><strong>算法必有解模式</strong>采用逆向模拟揭牌构造（保持模拟槽占用 &le; 5 格），从数学上保证零道具必有一条通关路径。</li>
-              </ul>
-            </section>
-          </div>
-        </details>
-      </aside>
+    <div class="ui-segmented" role="tablist" aria-label="关卡">
+      <button class="ui-segmented__item" type="button" role="tab" aria-selected="true" data-level="level1">入门</button>
+      <button class="ui-segmented__item" type="button" role="tab" aria-selected="false" data-level="level2-classic">挑战</button>
+      <button class="ui-segmented__item" type="button" role="tab" aria-selected="false" data-level="level2-solvable">挑战 · 保证可解</button>
     </div>
+
+    <div class="sheep-status">
+      <span id="level-desc" class="sheep-status__desc">18 张牌 · 3 种图案 · 3 层</span>
+      <span class="sheep-status__rem">剩余 <strong id="hud-rem" class="ui-num">18</strong> 张</span>
+    </div>
+
+    <section class="ui-stage sheep-stage">
+      <div class="ui-telemetry" aria-hidden="true">
+        <span class="ui-telemetry__item" id="hud-fps">-- FPS</span>
+        <span class="ui-telemetry__item" id="hud-ft">-- ms</span>
+        <span class="ui-telemetry__item" id="hud-click">可点 0</span>
+        <canvas id="sparkline" width="112" height="28"></canvas>
+      </div>
+      <canvas id="sheep-canvas" class="sheep-canvas" width="680" height="720" aria-label="牌面：点亮起的牌放进下方卡槽"></canvas>
+      <div class="ui-overlay" id="end-overlay" hidden>
+        <div class="ui-modal" role="dialog" aria-modal="false" aria-labelledby="end-title" aria-describedby="end-text">
+          <h2 class="ui-modal__title" id="end-title"></h2>
+          <p class="ui-modal__text" id="end-text"></p>
+          <div class="ui-modal__actions" id="end-actions"></div>
+        </div>
+      </div>
+    </section>
+
+    <p id="hint-banner" class="ui-hint sheep-hint" aria-live="polite">点亮起的牌放进卡槽，凑齐 3 张相同的就消除。</p>
+
+    <div class="ui-toolbar" aria-label="道具">
+      <button type="button" id="prop-remove3" class="ui-tool">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M12 16V5"/><path d="M7.5 9.5L12 5l4.5 4.5"/></svg></span>
+        <span class="ui-tool__label">移出 3 张</span>
+        <span id="badge-remove3" class="ui-tool__count">1</span>
+      </button>
+      <button type="button" id="prop-undo" class="ui-tool">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span>
+        <span class="ui-tool__label">撤回</span>
+        <span id="badge-undo" class="ui-tool__count">1</span>
+      </button>
+      <button type="button" id="prop-shuffle" class="ui-tool">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg></span>
+        <span class="ui-tool__label">洗牌</span>
+        <span id="badge-shuffle" class="ui-tool__count">1</span>
+      </button>
+      <button type="button" id="btn-hint" class="ui-tool">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 21.5h4"/><path d="M12 2.5a6.5 6.5 0 0 0-3.8 11.8c.5.4.8 1 .8 1.6V16h6v-.1c0-.6.3-1.2.8-1.6A6.5 6.5 0 0 0 12 2.5z"/></svg></span>
+        <span class="ui-tool__label">提示</span>
+        <span class="ui-tool__count"></span>
+      </button>
+    </div>
+
+    <p class="ui-hint ui-kbd-only sheep-keys">
+      <kbd class="ui-kbd">H</kbd> 提示 · <kbd class="ui-kbd">Z</kbd> 撤回 · <kbd class="ui-kbd">R</kbd> 重开
+    </p>
   </main>
 
+  <dialog class="ui-drawer" id="settings" aria-labelledby="settings-title">
+    <header class="ui-drawer__header">
+      <h2 class="ui-drawer__title" id="settings-title">设置</h2>
+      <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" data-ui-close aria-label="关闭">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="ui-drawer__body">
+      <section class="ui-group">
+        <h3 class="ui-group__title">游戏</h3>
+        <label class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">卡槽格数</span>
+            <span class="ui-field__hint">对局中修改，下一局生效</span>
+          </span>
+          <select class="ui-select" id="opt-slots">
+            <option value="7" selected>7 格</option>
+            <option value="8">8 格</option>
+            <option value="9">9 格</option>
+          </select>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">外观</span></span>
+          <select class="ui-select" id="opt-theme">
+            <option value="auto" selected>跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="ui-group">
+        <h3 class="ui-group__title">自定义关卡</h3>
+        <label class="ui-field ui-field--stack">
+          <span class="ui-field__text sheep-field-row">
+            <span class="ui-field__label">牌数</span>
+            <output class="ui-field__value" id="val-triples" for="opt-triples">120 张</output>
+          </span>
+          <input class="ui-range" type="range" id="opt-triples" min="6" max="90" step="2" value="40">
+        </label>
+        <label class="ui-field ui-field--stack">
+          <span class="ui-field__text sheep-field-row">
+            <span class="ui-field__label">图案种类</span>
+            <output class="ui-field__value" id="val-types" for="opt-types">10 种</output>
+          </span>
+          <input class="ui-range" type="range" id="opt-types" min="3" max="16" step="1" value="10">
+        </label>
+        <label class="ui-field ui-field--stack">
+          <span class="ui-field__text sheep-field-row">
+            <span class="ui-field__label">两侧牌堆</span>
+            <output class="ui-field__value" id="val-blinds" for="opt-blinds">每侧 9 张</output>
+          </span>
+          <input class="ui-range" type="range" id="opt-blinds" min="0" max="24" step="3" value="9">
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">发牌方式</span></span>
+          <select class="ui-select" id="opt-gen-algo">
+            <option value="solvable" selected>保证可解</option>
+            <option value="classic-random">完全随机</option>
+          </select>
+        </label>
+        <button type="button" id="btn-apply-custom" class="ui-btn ui-btn--primary ui-btn--block" data-ui-close>开始自定义关</button>
+      </section>
+
+      <section class="ui-group">
+        <h3 class="ui-group__title">练习</h3>
+        <label class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">无限道具</span>
+            <span class="ui-field__hint">道具不限次数</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-unlimited">
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">自动代打</span>
+            <span class="ui-field__hint">关掉设置后看电脑怎么玩</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-autoplay">
+        </label>
+      </section>
+
+      <section class="ui-group">
+        <h3 class="ui-group__title">开发者</h3>
+        <label class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">开发者模式</span>
+            <span class="ui-field__hint">显示帧率等调试信息</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-devmode">
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">帧率上限</span></span>
+          <select class="ui-select" id="opt-fps-cap">
+            <option value="60" selected>60（默认）</option>
+            <option value="120">120</option>
+            <option value="144">144</option>
+            <option value="0">不限</option>
+            <option value="30">30</option>
+          </select>
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text">
+            <span class="ui-field__label">透视（X）</span>
+            <span class="ui-field__hint">顶层半透明，看清下层</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-xray">
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text">
+            <span class="ui-field__label">遮挡计数</span>
+            <span class="ui-field__hint">每张牌被几张牌压住</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-occ-badge">
+        </label>
+        <details class="ui-dev-only">
+          <summary>技术说明</summary>
+          <div class="ui-prose">
+            <p id="algo-status">当前关卡：入门（逆向构造，已证明零道具可解）。</p>
+            <p>遮挡关系按半格坐标建 DAG：上层牌与下层牌在两个方向上都相差不到 2 个半格即视为压住。</p>
+            <p>“完全随机”只保证每种图案的数量是 3 的倍数，深层叠放加两侧牌堆容易出现 7 格卡槽周转不开的死局。</p>
+            <p>“保证可解”用逆向模拟揭牌构造：发牌时模拟一条自顶向下的取牌顺序，并保持模拟卡槽占用不超过 5 格，因此一定存在一条零道具通关路线。提示和自动代打在玩家没有偏离这条路线时会直接沿用它。</p>
+            <p>渲染：rAF 主循环 + 相位锁帧（默认 60 FPS），牌面、图标和静态背景都预先画进离屏缓存，每帧只做位图拷贝。</p>
+          </div>
+        </details>
+      </section>
+    </div>
+  </dialog>
+
+  <script type="module" src="../shared/ui.js"></script>
   <script defer src="src/config.js"></script>
   <script defer src="src/board.js"></script>
   <script defer src="src/icons.js"></script>

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>共享组件示例</title>
+  <link rel="stylesheet" href="ui.css">
+  <style>
+    /* 示例页自己的布局（相当于各游戏的 styles.css） */
+    .demo-canvas { aspect-ratio: 680 / 400; background: var(--c-surface-2); }
+  </style>
+</head>
+<body data-game="sheep">
+  <main class="ui-shell">
+    <header class="ui-topbar">
+      <a class="ui-btn ui-btn--ghost ui-topbar__back" href="../index.html">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        <span class="ui-topbar__back-text">大厅</span>
+      </a>
+      <h1 class="ui-topbar__title">组件示例</h1>
+      <div class="ui-topbar__actions">
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-sound" aria-pressed="true" aria-label="音效">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-restart" aria-label="新开一局">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-settings" aria-label="设置">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="ui-segmented" role="tablist" aria-label="关卡">
+      <button class="ui-segmented__item" role="tab" aria-selected="true">入门</button>
+      <button class="ui-segmented__item" role="tab" aria-selected="false">挑战</button>
+      <button class="ui-segmented__item" role="tab" aria-selected="false">挑战·保证可解</button>
+    </div>
+
+    <div class="ui-stats">
+      <div class="ui-stat"><span class="ui-stat__label">剩余</span><span class="ui-stat__value">18 / 18</span></div>
+      <div class="ui-stat"><span class="ui-stat__label">卡槽</span><span class="ui-stat__value">0 / 7</span></div>
+      <span class="ui-badge ui-badge--accent">练习局</span>
+    </div>
+
+    <section class="ui-stage">
+      <div class="ui-telemetry" aria-hidden="true">
+        <span class="ui-telemetry__item" id="hud-fps">60 FPS</span>
+        <span class="ui-telemetry__item" id="hud-ft">16.7 ms</span>
+      </div>
+      <canvas class="demo-canvas" width="680" height="400"></canvas>
+      <div class="ui-overlay" id="stage-overlay" hidden>
+        <div class="ui-modal" role="dialog" aria-labelledby="ov-title">
+          <h2 class="ui-modal__title" id="ov-title">卡槽满了</h2>
+          <p class="ui-modal__text">还剩 42 张牌，可以用道具救场。</p>
+          <div class="ui-modal__actions">
+            <button class="ui-btn" type="button" data-close-overlay>撤回</button>
+            <button class="ui-btn ui-btn--primary" type="button" data-close-overlay>再来一局</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p class="ui-hint" id="hint">点牌放入卡槽，凑齐三张同款即可消除。</p>
+
+    <div class="ui-toolbar">
+      <button class="ui-tool" type="button"><span class="ui-tool__icon" aria-hidden="true">↥</span><span class="ui-tool__label">移出 3 张</span><span class="ui-tool__count">1</span></button>
+      <button class="ui-tool" type="button"><span class="ui-tool__icon" aria-hidden="true">↶</span><span class="ui-tool__label">撤回</span><span class="ui-tool__count">2</span></button>
+      <button class="ui-tool is-cooling" type="button" id="tool-dash" style="--cd: .4"><span class="ui-tool__icon" aria-hidden="true">»</span><span class="ui-tool__label">冲刺</span><span class="ui-tool__count"></span></button>
+      <button class="ui-tool" type="button" disabled><span class="ui-tool__icon" aria-hidden="true">?</span><span class="ui-tool__label">提示</span><span class="ui-tool__count">0</span></button>
+    </div>
+
+    <div class="ui-actions">
+      <button class="ui-btn ui-btn--primary" type="button" id="btn-result">结算弹窗</button>
+      <button class="ui-btn" type="button" id="btn-overlay">舞台内提示</button>
+      <button class="ui-btn ui-btn--ghost" type="button" id="btn-toast">Toast</button>
+      <span class="ui-kbd-only">快捷键 <kbd class="ui-kbd">R</kbd> 重开</span>
+    </div>
+  </main>
+
+  <dialog class="ui-drawer" id="settings" aria-labelledby="settings-title">
+    <header class="ui-drawer__header">
+      <h2 class="ui-drawer__title" id="settings-title">设置</h2>
+      <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" data-ui-close aria-label="关闭">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="ui-drawer__body">
+      <section class="ui-group">
+        <h3 class="ui-group__title">游戏</h3>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">音效</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" checked>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">卡槽容量</span><span class="ui-field__hint">下一局生效</span></span>
+          <select class="ui-select"><option>7 格</option><option>8 格</option><option>9 格</option></select>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">主题</span></span>
+          <select class="ui-select" id="opt-theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
+        </label>
+      </section>
+      <section class="ui-group">
+        <h3 class="ui-group__title">提示</h3>
+        <button class="ui-btn ui-btn--block" type="button" id="btn-toast-in-drawer">在抽屉里弹出 toast</button>
+      </section>
+      <section class="ui-group">
+        <h3 class="ui-group__title">练习</h3>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">无限道具</span><span class="ui-field__hint">练习局不计成绩</span></span>
+          <input class="ui-switch" type="checkbox" role="switch">
+        </label>
+        <label class="ui-field ui-field--stack">
+          <span class="ui-field__text"><span class="ui-field__label">速度 <span class="ui-field__value">1.0×</span></span></span>
+          <input class="ui-range" type="range" min="0.5" max="2" step="0.1" value="1">
+        </label>
+      </section>
+      <section class="ui-group">
+        <h3 class="ui-group__title">开发者</h3>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">开发者模式</span><span class="ui-field__hint">显示帧率等调试信息</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-devmode">
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">帧率上限</span></span>
+          <select class="ui-select"><option>60</option><option>120</option><option>不限</option></select>
+        </label>
+        <details class="ui-dev-only">
+          <summary>技术说明</summary>
+          <div class="ui-prose"><p>这里放算法、物理模式等长说明。</p></div>
+        </details>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog class="ui-modal" id="result" aria-labelledby="result-title">
+    <h2 class="ui-modal__title" id="result-title">通关！</h2>
+    <div class="ui-modal__stats">
+      <div class="ui-stat"><span class="ui-stat__label">用时</span><span class="ui-stat__value">01:42</span></div>
+      <div class="ui-stat"><span class="ui-stat__label">得分</span><span class="ui-stat__value">1280</span></div>
+    </div>
+    <div class="ui-modal__actions">
+      <button class="ui-btn" type="button" data-ui-close>返回</button>
+      <button class="ui-btn ui-btn--primary" type="button" data-ui-close>再来一局</button>
+    </div>
+  </dialog>
+
+  <script type="module">
+    import {
+      initDrawer, initDialog, initDevMode, blurOnChange, shouldIgnoreHotkey,
+      showToast, setThemePreference, getThemePreference,
+    } from './ui.js';
+
+    initDrawer({ dialog: '#settings', trigger: '#btn-settings' });
+    const result = initDialog({ dialog: '#result', closeOnBackdrop: false });
+    initDevMode({ toggle: '#opt-devmode' });
+    blurOnChange(document);
+
+    const theme = document.getElementById('opt-theme');
+    theme.value = getThemePreference();
+    theme.addEventListener('change', () => setThemePreference(theme.value));
+
+    const overlay = document.getElementById('stage-overlay');
+    document.getElementById('btn-result').addEventListener('click', () => result.open());
+    document.getElementById('btn-overlay').addEventListener('click', () => { overlay.hidden = false; });
+    overlay.addEventListener('click', (e) => { if (e.target.closest('[data-close-overlay]')) overlay.hidden = true; });
+    document.getElementById('btn-toast').addEventListener('click', () => showToast('卡槽容量将在下一局生效'));
+    document.getElementById('btn-toast-in-drawer').addEventListener('click', () => showToast('最高分已清除'));
+
+    window.addEventListener('keydown', (e) => {
+      if (shouldIgnoreHotkey(e)) return;
+      if (e.code === 'KeyR') { e.preventDefault(); showToast('快捷键 R：新开一局'); }
+    });
+  </script>
+</body>
+</html>

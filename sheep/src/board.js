@@ -62,7 +62,7 @@
       return positions;
     }
 
-    // Reserve left & right blind stacks (classic Sheep-a-Sheep twin blind columns)
+    // Reserve left & right blind stacks (twin blind columns)
     const actualBlind = Math.min(blindPerSide, Math.floor((totalTiles - 18) / 2));
     for (let i = 0; i < actualBlind; i++) {
       positions.push({ id: nextId++, zone: 'leftStack', gx: 0, gy: 0, layer: i, stackIndex: i });
@@ -124,7 +124,7 @@
         placed++;
         remaining--;
 
-        // Try placing horizontal mirror partner for pleasing Sheep-a-Sheep symmetry
+        // Try placing horizontal mirror partner for pleasing symmetry
         const mirrorX = 12 - gx;
         const mirrorKey = `${mirrorX},${gy}`;
         if (placed < takeCount && remaining > 0 && mirrorX !== gx && !used.has(mirrorKey)) {
@@ -317,7 +317,7 @@
   }
 
   /**
-   * Core pure state machine for Sheep-a-Sheep game mechanics.
+   * Core pure state machine for the match-3 tile game.
    */
   class SheepGameState {
     constructor(options = {}) {
@@ -368,15 +368,24 @@
       this.history = []; // stack for Undo
       this.props = { ...CONFIG.DEFAULT_PROPS };
       this.status = 'PLAYING'; // 'PLAYING' | 'WON' | 'LOST'
+      // L18：玩家每一步都与 solutionOrder 一致时，solutionCursor 指向下一步；
+      // 一旦偏离（点了别的牌、用了移出、洗牌）就关闭，提示和代打回退到启发式。
+      this.solutionCursor = 0;
+      this.onSolutionPath = Array.isArray(this.solutionOrder);
       this.moves = 0;
       this.matchesCleared = 0;
       this.stagingNextCol = 0;
     }
 
+    /**
+     * L4：调整卡槽容量。正常流程只在开局前调用（界面上改为“下一局生效”）。
+     * 若对进行中的对局调小容量导致卡槽已满，立即判负，避免出现“PLAYING 但永远 slot-full”的软锁；
+     * 也不再把已失败的对局“复活”。
+     */
     setMaxSlots(n) {
       this.maxSlots = Math.max(7, Math.min(9, n));
-      if (this.status === 'LOST' && this.slot.length < this.maxSlots) {
-        this.status = 'PLAYING';
+      if (this.status === 'PLAYING' && this.slot.length >= this.maxSlots) {
+        this.status = 'LOST';
       }
     }
 
@@ -391,6 +400,16 @@
       );
     }
 
+    /** L14：场上（不含卡槽、已消除）还剩多少张牌，只用于展示。 */
+    getBoardCount() {
+      let count = 0;
+      for (const t of this.tiles) {
+        if (t.zone !== 'removed' && t.zone !== 'slot') count++;
+      }
+      return count;
+    }
+
+    /** 胜负判定用：除已消除外的全部牌（含卡槽）。 */
     getRemainingBoardCount() {
       let count = 0;
       for (const t of this.tiles) {
@@ -411,7 +430,7 @@
 
     /**
      * Pick a clickable tile by ID and insert adjacent to existing matching type in slot.
-     * Returns structured event info for 240Hz animation & SFX.
+     * Returns structured event info for animation & SFX.
      */
     pickTile(tileId) {
       if (this.status !== 'PLAYING') return { ok: false, reason: 'not-playing' };
@@ -439,9 +458,17 @@
         stackIndex: tile.stackIndex,
         stagingCol: tile.stagingCol,
         stagingDepth: tile.stagingDepth,
+        solutionCursor: this.solutionCursor,
+        onSolutionPath: this.onSolutionPath,
       };
 
-      // Insert adjacent to the last matching tile in slot (classic Sheep-a-Sheep behavior)
+      if (this.onSolutionPath && this.solutionOrder && this.solutionOrder[this.solutionCursor] === tile.id) {
+        this.solutionCursor++;
+      } else {
+        this.onSolutionPath = false;
+      }
+
+      // Insert adjacent to the last matching tile in slot (tray behavior)
       let insertIdx = this.slot.length;
       for (let i = this.slot.length - 1; i >= 0; i--) {
         if (this.slot[i].type === tile.type) {
@@ -523,6 +550,7 @@
 
       if (!this.unlimitedProps) this.props.removeThree--;
       this.history.length = 0;
+      this.onSolutionPath = false;
       this.status = 'PLAYING';
       recomputeOcclusion(this.tiles);
       return { ok: true, moved };
@@ -548,9 +576,14 @@
       tile.stackIndex = last.stackIndex;
       tile.stagingCol = last.stagingCol;
       tile.stagingDepth = last.stagingDepth;
+      // 撤回后状态与那一步之前完全相同，解序进度也一并恢复
+      if (last.solutionCursor !== undefined) {
+        this.solutionCursor = last.solutionCursor;
+        this.onSolutionPath = last.onSolutionPath && Array.isArray(this.solutionOrder);
+      }
 
       if (!this.unlimitedProps) this.props.undo--;
-      this.status = 'PLAYING';
+      this.status = this.slot.length >= this.maxSlots ? 'LOST' : 'PLAYING';
       recomputeOcclusion(this.tiles);
       return { ok: true, tile };
     }
@@ -579,6 +612,7 @@
       if (!this.unlimitedProps) this.props.shuffle--;
       this.history.length = 0;
       this.solutionOrder = null; // Shuffle invalidates precomputed solution order
+      this.onSolutionPath = false;
       return { ok: true, count: targets.length };
     }
 
@@ -587,8 +621,28 @@
      * Scores every currently clickable tile by match completion, pairing synergy,
      * newly unlocked tiles below, visible triple availability, and tray safety.
      */
+    /** L18：仍在已验证的解序上时，返回解序的下一步（保证零道具可通关）。 */
+    getSolutionMove() {
+      if (!this.onSolutionPath || !Array.isArray(this.solutionOrder)) return null;
+      const id = this.solutionOrder[this.solutionCursor];
+      if (id === undefined) return null;
+      const tile = this.tiles.find((t) => t.id === id);
+      if (!tile || tile.isBlocked || tile.zone === 'slot' || tile.zone === 'removed') return null;
+      const inSlot = this.slot.filter((s) => s.type === tile.type).length;
+      return {
+        tile,
+        score: 10000,
+        reason: inSlot === 2 ? '立刻凑齐三张' : '沿着可通关的路线走',
+        isDanger: false,
+        directUnlocks: 0,
+        fromSolution: true,
+      };
+    }
+
     recommendBestMove() {
       if (this.status !== 'PLAYING') return null;
+      const solved = this.getSolutionMove();
+      if (solved) return solved;
       const clickable = this.getClickableTiles();
       if (clickable.length === 0) return null;
 
@@ -612,30 +666,30 @@
         const inSlot = slotCounts.get(tile.type) || 0;
         const avail = clickableCounts.get(tile.type) || 0;
         let score = 0;
-        let reason = '探索新层';
+        let reason = '翻开下层的牌';
 
         // 1. Immediate match-3 completion!
         if (inSlot === 2) {
           score += 1200;
-          reason = '立刻三消清空卡槽';
+          reason = '立刻凑齐三张';
         } else if (freeSlotsAfterPick <= 0) {
           // Picking without completing a triple fills the last slot -> instant loss!
           score -= 5000;
-          reason = '危险：会塞满卡槽导致失败';
+          reason = '再放一张卡槽就满了';
         } else {
           // 2. Completing a pair when a 3rd clickable tile is already visible!
           if (inSlot === 1 && avail >= 2) {
             score += 520;
-            reason = '凑齐一对且场上已有第 3 张可消';
+            reason = '凑成一对，第三张就在场上';
           } else if (inSlot === 1) {
             score += 190;
-            reason = '与卡槽配对，等待第 3 张';
+            reason = '和卡槽里的牌凑成一对';
           } else if (avail >= 3 && freeSlotsAfterPick >= 2) {
             score += 260;
-            reason = '场上已明牌凑齐 3 张可连消';
+            reason = '场上正好有三张相同的';
           } else if (avail >= 2 && freeSlotsAfterPick >= 3) {
             score += 95;
-            reason = '场上有配对候选';
+            reason = '场上有能配对的牌';
           }
         }
 

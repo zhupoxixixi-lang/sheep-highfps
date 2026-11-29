@@ -2,220 +2,222 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="召唤神龙高刷">
-  <title>召唤神龙 · 240Hz 国风荷塘高刷版</title>
+  <meta name="apple-mobile-web-app-title" content="荷塘进化">
+  <title>荷塘进化</title>
+  <script>try{var t=localStorage.getItem('arcade.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+  <link rel="stylesheet" href="../shared/ui.css">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-  <main class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <a class="hub-back-link" href="../index.html" aria-label="返回 240Hz 游戏厅">← 大厅</a>
-        <span class="brand-badge" aria-hidden="true">DRAGON</span>
-        <div>
-          <h1>召唤神龙 · 240Hz 国风高刷版</h1>
-          <p class="subtitle">工笔水彩神龙精灵 · 随阶扩张万里荷塘 · 流光粒子特效与势场 AI 代打</p>
-        </div>
-      </div>
-
-      <div class="telemetry-strip" aria-live="off">
-        <div class="metric">
-          <span class="metric-label">实时帧率</span>
-          <strong id="hud-fps" class="metric-value">-- FPS</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">帧耗时</span>
-          <strong id="hud-ft" class="metric-value">-- ms</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">当前阶位</span>
-          <strong id="hud-tier" class="metric-value accent">Lv.1 蝌蚪</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">荷塘疆域</span>
-          <strong id="hud-arena" class="metric-value">1080m</strong>
-        </div>
-        <canvas id="sparkline" class="sparkline" width="96" height="30" aria-label="帧耗时曲线"></canvas>
+<body data-game="dragon">
+  <main class="ui-shell dragon-shell">
+    <header class="ui-topbar">
+      <a class="ui-btn ui-btn--ghost ui-topbar__back" href="../index.html">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        <span class="ui-topbar__back-text">大厅</span>
+      </a>
+      <h1 class="ui-topbar__title">荷塘进化</h1>
+      <div class="ui-topbar__actions">
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-sound" aria-pressed="true" aria-label="音效">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="sound-wave" d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-restart" aria-label="新开一局" title="新开一局 (R)">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-settings" aria-label="设置" aria-haspopup="dialog">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
       </div>
     </header>
 
-    <div class="workspace-grid">
-      <section class="stage-card">
-        <div class="level-tabs" role="tablist" aria-label="荷塘模式选择">
-          <button type="button" class="tab-btn" data-mode="chill" aria-selected="false">新手荷塘</button>
-          <button type="button" class="tab-btn" data-mode="classic" aria-selected="false">经典原味</button>
-          <button type="button" class="tab-btn active" data-mode="fair" aria-selected="true">公平生态</button>
-          <button type="button" class="tab-btn" data-mode="custom" aria-selected="false">自定义池</button>
-        </div>
-
-        <div class="stage-meta">
-          <span id="mode-desc" class="level-desc">智能生态导演 · 动态扩塘 + 安全刷怪圈 + 边缘预警 + 同阶保底</span>
-          <div class="quick-toggles">
-            <button type="button" id="btn-xray" class="chip-btn" aria-pressed="false" title="快捷键 X">透视判定 (X)</button>
-            <button type="button" id="btn-restart" class="chip-btn" title="快捷键 R">新开一局 (R)</button>
-          </div>
-        </div>
-
-        <div class="canvas-wrap">
-          <canvas id="dragon-canvas" class="dragon-canvas" width="680" height="720" aria-label="召唤神龙荷塘游戏画板"></canvas>
-        </div>
-
-        <div class="props-bar" aria-label="技能与 AI 控制">
-          <button type="button" id="skill-dash" class="prop-btn">
-            <span class="prop-title">碧波冲刺</span>
-            <span id="badge-dash" class="prop-badge">2</span>
-          </button>
-          <button type="button" id="skill-shield" class="prop-btn">
-            <span class="prop-title">荷叶护盾</span>
-            <span id="badge-shield" class="prop-badge">1</span>
-          </button>
-          <button type="button" id="skill-magnet" class="prop-btn">
-            <span class="prop-title">漩涡磁吸</span>
-            <span id="badge-magnet" class="prop-badge">2</span>
-          </button>
-          <button type="button" id="btn-guide" class="prop-btn accent">
-            <span class="prop-title">AI 领航</span>
-            <span class="prop-badge">H</span>
-          </button>
-          <button type="button" id="btn-autoplay" class="prop-btn" aria-pressed="false">
-            <span class="prop-title">AI 代打</span>
-            <span id="badge-autoplay" class="prop-badge">关</span>
-          </button>
-        </div>
-
-        <p id="hint-banner" class="hint-banner" aria-live="polite">
-          滑动手指或移动鼠标（也支持 <code>WASD</code>）操控游动：每进化一阶，荷塘疆域都会自动向外扩张并拉阔镜头，直冲 Lv.10 黄金神龙！
-        </p>
-      </section>
-
-      <aside class="side-column">
-        <details class="workbench" id="workbench" open>
-          <summary class="workbench-summary">
-            <span class="workbench-title">逆向实验台 &amp; 魔改面板</span>
-          </summary>
-
-          <div class="panel-stack">
-            <fieldset class="panel">
-              <legend>机制魔改与调试</legend>
-
-              <label class="check-row" for="opt-xray">
-                <input type="checkbox" id="opt-xray" class="visually-hidden-fallback">
-                <span>碰撞盒 &amp; 势场透视（绿圈宽松吞噬 / 红圈内缩天敌判定 / AI 向量）</span>
-              </label>
-
-              <label class="check-row" for="opt-badges">
-                <input type="checkbox" id="opt-badges" class="visually-hidden-fallback" checked>
-                <span>显示全屏生物阶位标签（Lv.1–Lv.10）</span>
-              </label>
-
-              <label class="check-row" for="opt-joystick">
-                <input type="checkbox" id="opt-joystick" class="visually-hidden-fallback">
-                <span>触屏相对摇杆模式（手指放角落拖曳不遮挡池塘中心）</span>
-              </label>
-
-              <label class="check-row" for="opt-unlimited">
-                <input type="checkbox" id="opt-unlimited" class="visually-hidden-fallback">
-                <span>无限技能练习模式（冲刺 / 护盾 / 磁吸不限次）</span>
-              </label>
-
-              <label class="check-row" for="opt-nodowngrade">
-                <input type="checkbox" id="opt-nodowngrade" class="visually-hidden-fallback">
-                <span>不掉级护体模式（碰撞天敌仅击退，适合欣赏各阶神龙特效）</span>
-              </label>
-
-              <label class="check-row" for="opt-sfx">
-                <input type="checkbox" id="opt-sfx" class="visually-hidden-fallback" checked>
-                <span>启用水波吞噬与五声音阶进化音效</span>
-              </label>
-
-              <label class="field-row" for="opt-fps-cap">
-                <span>帧率上限（默认锁 60 稳帧省电）</span>
-                <select id="opt-fps-cap">
-                  <option value="60" selected>锁定 60 FPS（稳帧省电·默认）</option>
-                  <option value="120">解锁 120 FPS</option>
-                  <option value="144">解锁 144 FPS</option>
-                  <option value="0">无限制（原生 144/240Hz）</option>
-                  <option value="30">模拟 30 FPS</option>
-                </select>
-              </label>
-
-              <label class="field-row" for="opt-jump-tier">
-                <span>直跳进化形态（演示扩塘与特效）</span>
-                <div class="inline-row">
-                  <select id="opt-jump-tier">
-                    <option value="1">Lv.1 小蝌蚪（1080m）</option>
-                    <option value="2">Lv.2 小青蛙（1340m）</option>
-                    <option value="3">Lv.3 小乌龟（1620m）</option>
-                    <option value="4">Lv.4 小金鱼（1940m）</option>
-                    <option value="5">Lv.5 锦鲤大鲤鱼（2300m）</option>
-                    <option value="6">Lv.6 灵电鳗（2700m）</option>
-                    <option value="7">Lv.7 沧澜鲨（3160m）</option>
-                    <option value="8">Lv.8 星海巨鲸（3660m）</option>
-                    <option value="9">Lv.9 碧玉海蛟龙（4200m）</option>
-                    <option value="10">Lv.10 黄金神龙（4800m）</option>
-                  </select>
-                  <button type="button" id="btn-jump-tier" class="chip-btn">切换</button>
-                </div>
-              </label>
-            </fieldset>
-
-            <fieldset class="panel" id="custom-panel">
-              <legend>自定义荷塘生态</legend>
-
-              <label class="slider-row" for="opt-density">
-                <div class="slider-head">
-                  <span>基础生物密度（随扩塘递增）</span>
-                  <output id="val-density" for="opt-density">26 只</output>
-                </div>
-                <input type="range" id="opt-density" min="16" max="46" step="2" value="26">
-              </label>
-
-              <label class="slider-row" for="opt-predator">
-                <div class="slider-head">
-                  <span>高阶天敌占比</span>
-                  <output id="val-predator" for="opt-predator">32%</output>
-                </div>
-                <input type="range" id="opt-predator" min="10" max="60" step="2" value="32">
-              </label>
-
-              <label class="slider-row" for="opt-speed">
-                <div class="slider-head">
-                  <span>游动速度倍率</span>
-                  <output id="val-speed" for="opt-speed">1.00×</output>
-                </div>
-                <input type="range" id="opt-speed" min="0.7" max="1.4" step="0.05" value="1.0">
-              </label>
-
-              <label class="field-row" for="opt-director">
-                <span>刷怪生态算法</span>
-                <select id="opt-director">
-                  <option value="fair" selected>智能公平生态导演（安全刷怪圈 + 保底同阶）</option>
-                  <option value="classic-random">原版随机刷怪（高压偶发边缘贴脸）</option>
-                </select>
-              </label>
-
-              <button type="button" id="btn-apply-custom" class="apply-btn">生成自定义荷塘</button>
-            </fieldset>
-
-            <section class="algo-note">
-              <h2>国风升级版亮点</h2>
-              <p id="algo-status">当前生态：公平生态导演（动态扩塘 + 同阶保底）。</p>
-              <ul>
-                <li><strong>动态扩塘疆域</strong>：Lv.1 迷你荷塘（<code>1080×1080</code>）随进化平滑扩张至 Lv.10 万里龙湖（<code>4800×4800</code>），面积扩大近 20 倍，右下角迷你地图实时可见。</li>
-                <li><strong>国风原画 + 满屏特效</strong>：AI 生成工笔水彩黄金神龙/海蛟龙/锦鲤精灵、水波焦散贴图、吞噬吸灵光球、进化冲击波与飞舞荷花瓣、黄金神龙三颗盘旋龙珠。</li>
-              </ul>
-            </section>
-          </div>
-        </details>
-      </aside>
+    <div class="ui-segmented" role="tablist" aria-label="难度">
+      <button class="ui-segmented__item" type="button" role="tab" aria-selected="false" data-mode="chill">新手</button>
+      <button class="ui-segmented__item" type="button" role="tab" aria-selected="true" data-mode="fair">标准</button>
+      <button class="ui-segmented__item" type="button" role="tab" aria-selected="false" data-mode="classic">经典</button>
     </div>
+
+    <section class="ui-stage dragon-stage" aria-label="荷塘">
+      <div class="ui-telemetry" aria-hidden="true">
+        <span class="ui-telemetry__item" id="hud-fps">-- FPS</span>
+        <span class="ui-telemetry__item" id="hud-ft">-- ms</span>
+        <canvas id="sparkline" width="112" height="28"></canvas>
+      </div>
+      <canvas id="dragon-canvas" class="dragon-canvas" width="680" height="720" aria-label="荷塘游戏画面"></canvas>
+
+      <div class="ui-overlay" id="result-overlay" hidden>
+        <div class="ui-modal" role="dialog" aria-modal="false" aria-labelledby="result-title">
+          <h2 class="ui-modal__title" id="result-title">进化到 Lv.10 金龙</h2>
+          <p class="ui-modal__text" id="result-text"></p>
+          <div class="ui-modal__stats">
+            <div class="ui-stat"><span class="ui-stat__label">最高等级</span><span class="ui-stat__value" id="result-level">--</span></div>
+            <div class="ui-stat"><span class="ui-stat__label">得分</span><span class="ui-stat__value" id="result-score">--</span></div>
+            <div class="ui-stat"><span class="ui-stat__label">用时</span><span class="ui-stat__value" id="result-time">--</span></div>
+          </div>
+          <div class="ui-modal__actions">
+            <button class="ui-btn" type="button" id="btn-continue">继续畅游</button>
+            <button class="ui-btn ui-btn--primary" type="button" id="btn-again">再来一局</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p class="ui-hint" id="hint-banner" aria-live="polite">吃掉同级或更小的生物，避开带红圈的天敌。</p>
+
+    <div class="ui-toolbar" aria-label="技能">
+      <button class="ui-tool" type="button" id="skill-dash" title="冲刺（空格）">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 6l6 6-6 6"/><path d="M12 6l6 6-6 6"/></svg></span>
+        <span class="ui-tool__label">冲刺</span>
+        <span class="ui-tool__count" id="badge-dash">2</span>
+      </button>
+      <button class="ui-tool" type="button" id="skill-shield" title="护盾（E）">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg></span>
+        <span class="ui-tool__label">护盾</span>
+        <span class="ui-tool__count" id="badge-shield">1</span>
+      </button>
+      <button class="ui-tool" type="button" id="skill-magnet" title="磁吸（Q）">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg></span>
+        <span class="ui-tool__label">磁吸</span>
+        <span class="ui-tool__count" id="badge-magnet">2</span>
+      </button>
+      <button class="ui-tool" type="button" id="btn-guide" title="领航（H）">
+        <span class="ui-tool__icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span>
+        <span class="ui-tool__label">领航</span>
+      </button>
+    </div>
+
+    <p class="ui-hint ui-kbd-only dragon-keys">
+      <kbd class="ui-kbd">WASD</kbd> 或鼠标移动 · <kbd class="ui-kbd">空格</kbd> 冲刺 · <kbd class="ui-kbd">E</kbd> 护盾 · <kbd class="ui-kbd">Q</kbd> 磁吸 · <kbd class="ui-kbd">H</kbd> 领航 · <kbd class="ui-kbd">R</kbd> 重开
+    </p>
   </main>
 
+  <dialog class="ui-drawer" id="settings" aria-labelledby="settings-title">
+    <header class="ui-drawer__header">
+      <h2 class="ui-drawer__title" id="settings-title">设置</h2>
+      <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" data-ui-close aria-label="关闭">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="ui-drawer__body">
+      <section class="ui-group">
+        <h3 class="ui-group__title">游戏</h3>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">外观</span><span class="ui-field__hint">四个页面共用</span></span>
+          <select class="ui-select" id="opt-theme">
+            <option value="auto" selected>跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">音效</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-sfx" checked>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">等级标签</span><span class="ui-field__hint">在每只生物头上显示 Lv</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-badges" checked>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">触屏摇杆</span><span class="ui-field__hint">手指按哪里，哪里就是摇杆中心</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-joystick">
+        </label>
+        <details class="dragon-custom">
+          <summary>自定义荷塘</summary>
+          <label class="ui-field ui-field--stack">
+            <span class="ui-field__text"><span class="ui-field__label">生物数量</span></span>
+            <span class="ui-field__value" id="val-density">26 只</span>
+            <input class="ui-range" type="range" id="opt-density" min="16" max="46" step="2" value="26">
+          </label>
+          <label class="ui-field ui-field--stack">
+            <span class="ui-field__text"><span class="ui-field__label">天敌占比</span></span>
+            <span class="ui-field__value" id="val-predator">32%</span>
+            <input class="ui-range" type="range" id="opt-predator" min="10" max="60" step="2" value="32">
+          </label>
+          <label class="ui-field ui-field--stack">
+            <span class="ui-field__text"><span class="ui-field__label">游速</span></span>
+            <span class="ui-field__value" id="val-speed">1.00×</span>
+            <input class="ui-range" type="range" id="opt-speed" min="0.7" max="1.4" step="0.05" value="1.0">
+          </label>
+          <label class="ui-field">
+            <span class="ui-field__text"><span class="ui-field__label">刷出方式</span></span>
+            <select class="ui-select" id="opt-director">
+              <option value="fair" selected>安全刷出</option>
+              <option value="classic-random">完全随机</option>
+            </select>
+          </label>
+          <button class="ui-btn ui-btn--primary ui-btn--block" type="button" id="btn-apply-custom">按此设置开一局</button>
+        </details>
+      </section>
+
+      <section class="ui-group">
+        <h3 class="ui-group__title">练习</h3>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">无限技能</span><span class="ui-field__hint">技能不消耗次数</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-unlimited">
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">不掉级</span><span class="ui-field__hint">被天敌碰到只会弹开</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-nodowngrade">
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">自动游</span><span class="ui-field__hint">电脑替你操作，动一下就接管回来</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-autoplay">
+        </label>
+      </section>
+
+      <section class="ui-group">
+        <h3 class="ui-group__title">开发者</h3>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">开发者模式</span><span class="ui-field__hint">显示帧率和调试选项</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-devmode">
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">帧率上限</span></span>
+          <select class="ui-select" id="opt-fps-cap">
+            <option value="60" selected>60（默认）</option>
+            <option value="120">120</option>
+            <option value="144">144</option>
+            <option value="0">不限</option>
+            <option value="30">30</option>
+          </select>
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">判定圈</span><span class="ui-field__hint">显示吃与被吃的范围（X）</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-xray">
+        </label>
+        <div class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">直跳形态</span><span class="ui-field__hint">练习局，不计成绩</span></span>
+          <span class="dragon-inline">
+            <select class="ui-select" id="opt-jump-tier" aria-label="目标等级">
+              <option value="1">Lv.1 小蝌蚪</option>
+              <option value="2">Lv.2 小青蛙</option>
+              <option value="3">Lv.3 小乌龟</option>
+              <option value="4">Lv.4 小金鱼</option>
+              <option value="5">Lv.5 锦鲤</option>
+              <option value="6">Lv.6 电鳗</option>
+              <option value="7">Lv.7 青鲨</option>
+              <option value="8">Lv.8 蓝鲸</option>
+              <option value="9">Lv.9 青蛟</option>
+              <option value="10">Lv.10 金龙</option>
+            </select>
+            <button class="ui-btn" type="button" id="btn-jump-tier">切换</button>
+          </span>
+        </div>
+        <details class="ui-dev-only">
+          <summary>技术说明</summary>
+          <div class="ui-prose">
+            <p>模拟按 deltaTime 推进，30–240 Hz 下位移误差小于 1.2%；默认相位锁定 60 FPS，背板 DPR 上限 1.5。</p>
+            <p>精灵为扁平 SVG，加载后一次性烘焙成位图；水面为屏幕空间平铺贴图。进化节奏参数见 dragon/src/config.js，平衡回归见 tests/verify_dragon.mjs。</p>
+          </div>
+        </details>
+      </section>
+    </div>
+  </dialog>
+
+  <script type="module" src="../shared/ui.js"></script>
   <script defer src="src/config.js"></script>
   <script defer src="src/simulation.js"></script>
   <script defer src="src/sprites.js"></script>

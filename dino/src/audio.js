@@ -5,9 +5,9 @@
 
   /**
    * Procedural Web Audio API synthesizer:
-   * - Crisp 8-bit retro SFX (jump, milestone 100pt chime, crash thud)
-   * - Chrome's GeneratedSoundFx-inspired Audio Cues mode:
-   *   dual detuned triangle oscillators (+1Hz / -2Hz) for footsteps & proximity alerts.
+   * - Short square-wave SFX (jump, 100-point chime, crash thud)
+   * - Audio cue mode: dual detuned triangle oscillators (+1Hz / -2Hz)
+   *   for footsteps & obstacle proximity alerts.
    */
   class SoundEngine {
     constructor() {
@@ -20,7 +20,7 @@
 
     ensureContext() {
       if (!this.ctx) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const AudioCtx = root.AudioContext || root.webkitAudioContext;
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
         this.panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
@@ -29,6 +29,29 @@
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
+    }
+
+    /**
+     * iOS only unlocks Web Audio inside certain gestures (touchend / click / keydown),
+     * so keep listening until the context really reports 'running'.
+     */
+    installUnlock(target) {
+      if (!target || typeof target.addEventListener !== 'function') return;
+      const events = ['touchend', 'pointerup', 'click', 'keydown'];
+      const handler = () => {
+        const ctx = this.ensureContext();
+        if (!ctx) {
+          remove();
+          return;
+        }
+        const done = () => {
+          if (ctx.state === 'running') remove();
+        };
+        if (ctx.state === 'running') done();
+        else ctx.resume().then(done, () => {});
+      };
+      const remove = () => events.forEach((ev) => target.removeEventListener(ev, handler, true));
+      events.forEach((ev) => target.addEventListener(ev, handler, true));
     }
 
     playSquareTone(freqStart, freqEnd, duration, gainPeak = 0.08, delay = 0) {
@@ -69,7 +92,7 @@
       this.playSquareTone(110, 48, 0.18, 0.08, 0.04);
     }
 
-    // Dual detuned triangle oscillator faithful to Chrome's GeneratedSoundFx.playNote
+    // Dual detuned triangle oscillator note
     playDualTriangle(frequency, startTime, duration, vol = 0.03, pan = 0) {
       const ctx = this.ensureContext();
       if (!ctx) return;
@@ -117,7 +140,7 @@
 
     startFootsteps() {
       if (!this.audioCuesEnabled || this.footstepTimerId !== null) return;
-      this.footstepTimerId = window.setInterval(() => {
+      this.footstepTimerId = root.setInterval(() => {
         if (!this.audioCuesEnabled || !this.ctx || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
         this.playDualTriangle(73.42, now, 0.05, 0.09);
@@ -127,7 +150,7 @@
 
     stopFootsteps(withCadence = false) {
       if (this.footstepTimerId !== null) {
-        window.clearInterval(this.footstepTimerId);
+        root.clearInterval(this.footstepTimerId);
         this.footstepTimerId = null;
         if (withCadence && this.audioCuesEnabled && this.ctx) {
           const now = this.ctx.currentTime;

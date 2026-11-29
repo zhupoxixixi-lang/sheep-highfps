@@ -5,7 +5,7 @@
 
   /**
    * Procedural Web Audio API water & pentatonic chime synth (zero external assets).
-   * Includes iOS Safari first-touch silent 1-sample buffer unlock (matching sheep-highfps).
+   * 在首个用户手势里解锁 iOS Safari 的音频（静音样本 + 确认 running）。
    */
   class DragonAudio {
     constructor() {
@@ -15,31 +15,45 @@
       this.bindIosFirstTouchUnlock();
     }
 
+    /**
+     * L10：iOS 只认 touchend / click 等手势里的 resume()。
+     * 不用 { once: true }，直到 ctx.state === 'running' 才算解锁并移除监听。
+     */
     bindIosFirstTouchUnlock() {
       if (typeof window === 'undefined') return;
+      const events = ['touchend', 'pointerup', 'click', 'keydown'];
+      const opts = { passive: true, capture: true };
+      const cleanup = () => {
+        for (const type of events) window.removeEventListener(type, unlock, opts);
+      };
       const unlock = () => {
         if (this.unlocked) return;
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
+        if (!AudioCtx) {
+          cleanup();
+          return;
+        }
         try {
           if (!this.ctx) this.ctx = new AudioCtx();
-          if (this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
-          }
-          // iOS Safari requires playing a silent 1-sample buffer inside a direct touch gesture
+          // iOS Safari 需要在手势里播放一个静音样本
           const silent = this.ctx.createBuffer(1, 1, 22050);
           const src = this.ctx.createBufferSource();
           src.buffer = silent;
           src.connect(this.ctx.destination);
           src.start(0);
-          this.unlocked = true;
+          const done = () => {
+            if (this.ctx && this.ctx.state === 'running') {
+              this.unlocked = true;
+              cleanup();
+            }
+          };
+          if (this.ctx.state === 'running') done();
+          else this.ctx.resume().then(done).catch(() => {});
         } catch {
-          // Ignore unlock errors; will retry on next interaction
+          // 下一次手势再试
         }
       };
-      window.addEventListener('touchstart', unlock, { once: true, passive: true, capture: true });
-      window.addEventListener('touchend', unlock, { once: true, passive: true, capture: true });
-      window.addEventListener('pointerdown', unlock, { once: true, passive: true, capture: true });
+      for (const type of events) window.addEventListener(type, unlock, opts);
     }
 
     ensure() {
@@ -49,7 +63,7 @@
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
       }
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
@@ -118,7 +132,7 @@
     }
 
     playWin() {
-      // Majestic Golden Dragon summoning pentatonic fanfare
+      // 通关五声音阶号角
       const notes = [523.25, 587.33, 659.25, 783.99, 1046.5, 1318.5];
       notes.forEach((n, i) => {
         this.tone('triangle', n, n, 0.28, 0.1, i * 0.085);

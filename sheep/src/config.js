@@ -3,30 +3,30 @@
 
   const ns = (root.SheepHighFPS = root.SheepHighFPS || {});
 
+  // 16 种图案：按色相和轮廓两两拉开（V14），color 为主色，供粒子特效等使用
   const TILE_TYPES = [
-    { id: 'sheep', name: '小羊', color: '#475569', bg: '#f8fafc' },
-    { id: 'grass', name: '青草', color: '#2e7d32', bg: '#eefbe8' },
-    { id: 'carrot', name: '胡萝卜', color: '#ea580c', bg: '#fff3e8' },
-    { id: 'corn', name: '玉米', color: '#ca8a04', bg: '#fefbe6' },
-    { id: 'cabbage', name: '白菜', color: '#15803d', bg: '#ecfdf3' },
-    { id: 'milk', name: '牛奶', color: '#0284c7', bg: '#eef8ff' },
-    { id: 'bell', name: '铃铛', color: '#d97706', bg: '#fff8e6' },
-    { id: 'yarn', name: '毛线', color: '#db2777', bg: '#fdf0f7' },
-    { id: 'fork', name: '草叉', color: '#92400e', bg: '#faf2ea' },
-    { id: 'scissors', name: '剪刀', color: '#4f46e5', bg: '#f1f1fe' },
-    { id: 'fire', name: '篝火', color: '#dc2626', bg: '#fef0f0' },
-    { id: 'stump', name: '树桩', color: '#78350f', bg: '#f7efe8' },
-    { id: 'hay', name: '稻草', color: '#a16207', bg: '#fbf6e6' },
-    { id: 'bucket', name: '水桶', color: '#0891b2', bg: '#ecfafc' },
-    { id: 'glove', name: '手套', color: '#7c3aed', bg: '#f5f0ff' },
-    { id: 'brush', name: '毛刷', color: '#b45309', bg: '#fdf4eb' },
+    { id: 'sheep', name: '小羊', color: '#495057' },
+    { id: 'grass', name: '青草', color: '#2f9e44' },
+    { id: 'carrot', name: '胡萝卜', color: '#f76707' },
+    { id: 'corn', name: '玉米', color: '#f8c40c' },
+    { id: 'cabbage', name: '白菜', color: '#94d82d' },
+    { id: 'milk', name: '牛奶', color: '#1c7ed6' },
+    { id: 'bell', name: '铃铛', color: '#e03131' },
+    { id: 'yarn', name: '毛线', color: '#e64980' },
+    { id: 'fork', name: '草叉', color: '#5c6670' },
+    { id: 'scissors', name: '剪刀', color: '#4263eb' },
+    { id: 'fire', name: '篝火', color: '#fd7e14' },
+    { id: 'stump', name: '树桩', color: '#8b5a2b' },
+    { id: 'hay', name: '草捆', color: '#d9b26a' },
+    { id: 'bucket', name: '水桶', color: '#15aabf' },
+    { id: 'glove', name: '手套', color: '#7950f2' },
+    { id: 'brush', name: '毛刷', color: '#0ca678' },
   ];
-
   const LEVEL_PRESETS = {
     level1: {
       id: 'level1',
-      label: '第一关 · 新手保送',
-      description: '18 张牌 · 3 种花色 · 3 层浅堆（经典热身）',
+      label: '入门',
+      description: '18 张牌 · 3 种图案 · 3 层',
       generator: 'solvable',
       numTypes: 3,
       triples: 6,
@@ -35,8 +35,8 @@
     },
     'level2-classic': {
       id: 'level2-classic',
-      label: '第二关 · 经典随机地狱关',
-      description: '210 张牌 · 14 种花色 · 10 层金字塔 + 左右盲牌堆（还原原版高压随机）',
+      label: '挑战',
+      description: '210 张牌 · 14 种图案 · 8 层 + 两侧牌堆',
       generator: 'classic-random',
       numTypes: 14,
       triples: 70,
@@ -45,8 +45,8 @@
     },
     'level2-solvable': {
       id: 'level2-solvable',
-      label: '第二关 · 算法保底必有解',
-      description: '180 张牌 · 12 种花色 · 逆向拓扑构造（数学保证零道具可通）',
+      label: '挑战 · 保证可解',
+      description: '180 张牌 · 12 种图案 · 7 层 · 不用道具也能通关',
       generator: 'solvable',
       numTypes: 12,
       triples: 60,
@@ -55,8 +55,8 @@
     },
     custom: {
       id: 'custom',
-      label: '自定义实验关',
-      description: '自定义总组数、花色种类与发牌算法',
+      label: '自定义',
+      description: '自定义牌数、图案种类与发牌方式',
       generator: 'solvable',
       numTypes: 10,
       triples: 40,
@@ -94,12 +94,60 @@
     shuffle: 1,
   };
 
+  // 画布配色（B2/B5）：与 shared/ui.css 的 sheep 主题同一色系。
+  // 只在初始化和主题切换时选用，render() 里不读 CSS 变量。
+  const THEME = {
+    light: {
+      bg: '#dcefc8',
+      dots: 'rgba(47, 110, 40, 0.13)',
+      card: '#ffffff',
+      cardEdge: '#cfd4da',
+      cardLine: 'rgba(31, 35, 40, 0.08)',
+      shadow: 'rgba(0, 0, 0, 0.12)',
+      blockedVeil: 'rgba(220, 239, 200, 0.55)',
+      blockedVeilXray: 'rgba(220, 239, 200, 0.3)',
+      trayFill: '#f3f8ec',
+      trayLine: '#bcd3a8',
+      slotFill: 'rgba(255, 255, 255, 0.7)',
+      slotDash: 'rgba(53, 122, 49, 0.38)',
+      accent: '#357a31',
+      onAccent: '#ffffff',
+      danger: '#d64545',
+      hint: '#f59f00',
+      floatText: '#2b6a28',
+      floatStroke: '#ffffff',
+    },
+    dark: {
+      bg: '#1b2a1d',
+      dots: 'rgba(160, 220, 150, 0.09)',
+      card: '#eef1f4',
+      cardEdge: '#8a949e',
+      cardLine: 'rgba(0, 0, 0, 0.12)',
+      shadow: 'rgba(0, 0, 0, 0.12)',
+      blockedVeil: 'rgba(27, 42, 29, 0.55)',
+      blockedVeilXray: 'rgba(27, 42, 29, 0.3)',
+      trayFill: '#233427',
+      trayLine: '#3b5442',
+      slotFill: 'rgba(0, 0, 0, 0.2)',
+      slotDash: 'rgba(124, 201, 119, 0.4)',
+      accent: '#7cc977',
+      onAccent: '#0e1a0d',
+      danger: '#f07a7a',
+      hint: '#ffc078',
+      floatText: '#b2f2bb',
+      floatStroke: '#14201a',
+    },
+  };
+
   const CONFIG = {
+    THEME,
     TILE_TYPES,
     LEVEL_PRESETS,
     BOARD_LAYOUT,
     DEFAULT_PROPS,
     MAX_DT_MS: 50,
+    CANVAS_FONT: 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif',
+    CANVAS_FONT_NUM: 'ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace',
   };
 
   ns.CONFIG = CONFIG;

@@ -2,16 +2,14 @@
   'use strict';
 
   const { CONFIG, SheepCanvasEngine } = window.SheepHighFPS;
+  // 共享 UI 层（ES module，先于本脚本执行）。file:// 下 module 加载失败时降级为基础行为。
+  const UI = globalThis.ArcadeUI || null;
 
-  const canvas = document.getElementById('sheep-canvas');
-  const sparkCanvas = document.getElementById('sparkline');
+  const $ = (id) => document.getElementById(id);
+
+  const canvas = $('sheep-canvas');
+  const sparkCanvas = $('sparkline');
   const sparkCtx = sparkCanvas.getContext('2d');
-  const workbench = document.getElementById('workbench');
-
-  // Auto-collapse workbench on mobile / narrow screens so game fits in 1 portrait viewport
-  if (workbench && window.matchMedia && window.matchMedia('(max-width: 960px)').matches) {
-    workbench.open = false;
-  }
 
   // Prevent accidental iOS Safari double-tap zoom on rapid canvas taps without blocking UI button clicks
   let lastCanvasTouchEndTs = 0;
@@ -28,42 +26,79 @@
   );
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  const hudFps = document.getElementById('hud-fps');
-  const hudFt = document.getElementById('hud-ft');
-  const hudRem = document.getElementById('hud-rem');
-  const hudClick = document.getElementById('hud-click');
-  const levelDesc = document.getElementById('level-desc');
-  const hintBanner = document.getElementById('hint-banner');
-  const algoStatus = document.getElementById('algo-status');
+  const hudFps = $('hud-fps');
+  const hudFt = $('hud-ft');
+  const hudRem = $('hud-rem');
+  const hudClick = $('hud-click');
+  const levelDesc = $('level-desc');
+  const hintBanner = $('hint-banner');
+  const algoStatus = $('algo-status');
 
-  const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
-  const btnXray = document.getElementById('btn-xray');
-  const btnRestart = document.getElementById('btn-restart');
-  const propRemove3 = document.getElementById('prop-remove3');
-  const propUndo = document.getElementById('prop-undo');
-  const propShuffle = document.getElementById('prop-shuffle');
-  const badgeRemove3 = document.getElementById('badge-remove3');
-  const badgeUndo = document.getElementById('badge-undo');
-  const badgeShuffle = document.getElementById('badge-shuffle');
-  const btnHint = document.getElementById('btn-hint');
-  const btnAutoplay = document.getElementById('btn-autoplay');
-  const badgeAutoplay = document.getElementById('badge-autoplay');
+  const endOverlay = $('end-overlay');
+  const endTitle = $('end-title');
+  const endText = $('end-text');
+  const endActions = $('end-actions');
 
-  const optXray = document.getElementById('opt-xray');
-  const optOccBadge = document.getElementById('opt-occ-badge');
-  const optUnlimited = document.getElementById('opt-unlimited');
-  const optSfx = document.getElementById('opt-sfx');
-  const optSlots = document.getElementById('opt-slots');
-  const optFpsCap = document.getElementById('opt-fps-cap');
+  const tabBtns = Array.from(document.querySelectorAll('.ui-segmented__item[data-level]'));
+  const btnSound = $('btn-sound');
+  const btnRestart = $('btn-restart');
+  const btnSettings = $('btn-settings');
+  const propRemove3 = $('prop-remove3');
+  const propUndo = $('prop-undo');
+  const propShuffle = $('prop-shuffle');
+  const badgeRemove3 = $('badge-remove3');
+  const badgeUndo = $('badge-undo');
+  const badgeShuffle = $('badge-shuffle');
+  const btnHint = $('btn-hint');
 
-  const optTriples = document.getElementById('opt-triples');
-  const optTypes = document.getElementById('opt-types');
-  const optBlinds = document.getElementById('opt-blinds');
-  const optGenAlgo = document.getElementById('opt-gen-algo');
-  const valTriples = document.getElementById('val-triples');
-  const valTypes = document.getElementById('val-types');
-  const valBlinds = document.getElementById('val-blinds');
-  const btnApplyCustom = document.getElementById('btn-apply-custom');
+  const optSlots = $('opt-slots');
+  const optTheme = $('opt-theme');
+  const optUnlimited = $('opt-unlimited');
+  const optAutoplay = $('opt-autoplay');
+  const optXray = $('opt-xray');
+  const optOccBadge = $('opt-occ-badge');
+  const optFpsCap = $('opt-fps-cap');
+
+  const optTriples = $('opt-triples');
+  const optTypes = $('opt-types');
+  const optBlinds = $('opt-blinds');
+  const optGenAlgo = $('opt-gen-algo');
+  const valTriples = $('val-triples');
+  const valTypes = $('val-types');
+  const valBlinds = $('val-blinds');
+  const btnApplyCustom = $('btn-apply-custom');
+
+  const DEFAULT_HINT = '点亮起的牌放进卡槽，凑齐 3 张相同的就消除。';
+  const SFX_KEY = 'sheep.sfx';
+
+  function storageGet(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+  function storageSet(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  }
+
+  function toast(text) {
+    if (UI) UI.showToast(text);
+    else hintBanner.textContent = text;
+  }
+
+  // ---- 开发者模式（V6）：遥测默认隐藏，隐藏时不画 sparkline、不写遥测 DOM ----
+  let devMode = false;
+  let sparkAccent = '#357a31';
+  function readSparkAccent() {
+    if (UI) sparkAccent = UI.readTokens(['--c-accent'])['--c-accent'] || sparkAccent;
+  }
+  readSparkAccent();
+  if (UI) UI.onThemeChange(readSparkAccent);
 
   let lastHudUpdate = 0;
 
@@ -84,11 +119,9 @@
     sparkCtx.stroke();
     sparkCtx.setLineDash([]);
 
-    const accent = getComputedStyle(hudRem).color || '#2b7a2f';
-    sparkCtx.strokeStyle = accent;
-    sparkCtx.lineWidth = 1.75;
+    sparkCtx.strokeStyle = sparkAccent;
+    sparkCtx.lineWidth = 2;
     sparkCtx.beginPath();
-
     const step = w / Math.max(1, frameTimes.length - 1);
     for (let i = 0; i < frameTimes.length; i++) {
       const clamped = Math.min(maxMs, frameTimes[i]);
@@ -98,64 +131,96 @@
       else sparkCtx.lineTo(x, y);
     }
     sparkCtx.stroke();
-
-    sparkCtx.lineTo(w, h);
-    sparkCtx.lineTo(0, h);
-    sparkCtx.closePath();
-    sparkCtx.save();
-    sparkCtx.globalAlpha = 0.16;
-    sparkCtx.fillStyle = accent;
-    sparkCtx.fill();
-    sparkCtx.restore();
-  }
-
-  function updateRangeProgressFallback(slider) {
-    if (typeof CSS !== 'undefined' && CSS.supports && CSS.supports('accent-color', 'auto')) return;
-    const pct = ((Number(slider.value) - Number(slider.min)) / (Number(slider.max) - Number(slider.min))) * 100;
-    slider.style.setProperty('--progress', `${pct}%`);
   }
 
   function setActiveLevelTab(levelId) {
     for (const btn of tabBtns) {
-      const active = btn.dataset.level === levelId;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', String(active));
+      btn.setAttribute('aria-selected', String(btn.dataset.level === levelId));
     }
   }
 
   function readCustomConfig() {
+    const tiles = Number(optTriples.value) * 3;
+    const solvable = optGenAlgo.value === 'solvable';
     return {
       triples: Number(optTriples.value),
       numTypes: Number(optTypes.value),
       blindPerSide: Number(optBlinds.value),
       generator: optGenAlgo.value,
       layout: 'pyramid',
-      description: `${Number(optTriples.value) * 3} 张牌 · ${optTypes.value} 种花色 · 两侧盲堆各 ${optBlinds.value} 张（${optGenAlgo.value === 'solvable' ? '算法必有解' : '经典随机'}）`,
+      description: `${tiles} 张牌 · ${optTypes.value} 种图案 · ${solvable ? '保证可解' : '完全随机'}`,
     };
   }
 
   function switchLevel(levelId) {
-    setActiveLevelTab(levelId);
     const customCfg = levelId === 'custom' ? readCustomConfig() : null;
     engine.resetLevel(levelId, customCfg);
-    hintBanner.textContent = '已发新牌！点击亮起的牌入槽，同花色满 3 张自动消除。';
+    hintBanner.textContent = DEFAULT_HINT;
+  }
+
+  function canUseRemove(st) {
+    return st.slotCount > 0 && (st.unlimitedProps || st.props.removeThree > 0);
+  }
+  function canUseUndo(st) {
+    return st.hasHistory && (st.unlimitedProps || st.props.undo > 0);
+  }
+
+  // ---- 结算弹层（L13 / B4）：DOM 卡片，文字自动换行，不会溢出；失败时给出救场按钮 ----
+  function renderEndOverlay(st) {
+    if (st.status === 'PLAYING') {
+      endOverlay.hidden = true;
+      return;
+    }
+    const buttons = [];
+    if (st.status === 'WON') {
+      endTitle.textContent = '通关成功';
+      if (st.levelId === 'level1') {
+        endText.textContent = '热身完成，去挑战下一关吧。';
+        buttons.push({ label: '挑战', run: () => switchLevel('level2-classic') });
+        buttons.push({ label: '挑战 · 保证可解', run: () => switchLevel('level2-solvable') });
+      } else {
+        endText.textContent = `共 ${st.moves} 步，消除 ${st.matchesCleared} 组。`;
+        buttons.push({ label: '再来一局', run: () => switchLevel(st.levelId) });
+      }
+    } else {
+      const rescue = [];
+      if (canUseRemove(st)) rescue.push({ label: '移出 3 张', run: () => engine.useRemoveThree() });
+      if (canUseUndo(st)) rescue.push({ label: '撤回', run: () => engine.useUndo() });
+      endTitle.textContent = '卡槽满了';
+      endText.textContent = `场上还剩 ${st.remaining} 张牌。${rescue.length ? '可以用道具救一下。' : ''}`;
+      buttons.push(...rescue);
+      buttons.push({ label: '再来一局', run: () => switchLevel(st.levelId) });
+      if (st.levelId === 'level2-classic') {
+        buttons.push({ label: '换保证可解版', run: () => switchLevel('level2-solvable') });
+      }
+    }
+
+    endActions.replaceChildren(
+      ...buttons.map((b, i) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = i === 0 ? 'ui-btn ui-btn--primary' : 'ui-btn';
+        el.textContent = b.label;
+        el.addEventListener('click', b.run);
+        return el;
+      })
+    );
+    endOverlay.hidden = false;
   }
 
   const engine = new SheepCanvasEngine(canvas, {
-    onRequestLevel: (levelId) => switchLevel(levelId),
     onHint: (rec) => {
       if (!rec) return;
-      const info = CONFIG.TILE_TYPES.find((t) => t.id === rec.tile?.type);
-      const name = info ? info.name : '';
+      const info = rec.tile ? CONFIG.TILE_TYPES.find((t) => t.id === rec.tile.type) : null;
       if (rec.isDanger) {
-        hintBanner.textContent = `AI 警告：${rec.reason}（建议使用「移出 3 张」或「洗牌」）。`;
+        hintBanner.textContent = `小心：${rec.reason}，试试道具。`;
       } else {
-        hintBanner.textContent = `AI 建议点击金色脉冲标出的【${name}】牌：${rec.reason}（预计解锁 ${rec.directUnlocks} 张下层牌）。`;
+        hintBanner.textContent = `试试【${info ? info.name : ''}】：${rec.reason}。`;
       }
     },
     onStateChange: (st) => {
-      hudRem.textContent = `${st.remaining} / ${st.total}`;
-      hudClick.textContent = String(st.clickableCount);
+      hudRem.textContent = String(st.remaining);
+      hudClick.textContent = `可点 ${st.clickableCount}`;
       levelDesc.textContent = st.levelConfig.description;
       setActiveLevelTab(st.levelId);
 
@@ -164,18 +229,22 @@
       badgeUndo.textContent = inf ? '∞' : String(st.props.undo);
       badgeShuffle.textContent = inf ? '∞' : String(st.props.shuffle);
 
-      propRemove3.disabled = st.slotCount === 0 || (!inf && st.props.removeThree <= 0);
-      propUndo.disabled = !st.hasHistory || (!inf && st.props.undo <= 0);
+      propRemove3.disabled = !canUseRemove(st);
+      propUndo.disabled = !canUseUndo(st);
       propShuffle.disabled = st.status !== 'PLAYING' || (!inf && st.props.shuffle <= 0);
+      btnHint.disabled = st.status !== 'PLAYING';
 
-      btnAutoplay.setAttribute('aria-pressed', String(st.autoPlay));
-      badgeAutoplay.textContent = st.autoPlay ? '开' : '关';
+      optAutoplay.checked = st.autoPlay;
+      optSlots.value = String(st.pendingMaxSlots ?? st.maxSlots);
 
       algoStatus.textContent = st.hasSolutionProof
-        ? `当前关卡：${st.levelConfig.label}（已由逆向算法证明存在零道具解）`
-        : `当前关卡：${st.levelConfig.label}（经典随机分布，不保证零道具可解）`;
+        ? `当前关卡：${st.levelConfig.label}（逆向构造，已证明零道具可解${st.onSolutionPath ? '，当前仍在解序上' : ''}）。`
+        : `当前关卡：${st.levelConfig.label}（随机分布或已洗牌，不保证零道具可解）。`;
+
+      renderEndOverlay(st);
     },
     onFrame: (info) => {
+      if (!devMode) return;
       const now = performance.now();
       if (now - lastHudUpdate < 120) return;
       lastHudUpdate = now;
@@ -187,74 +256,103 @@
 
   window.SheepEngine = engine;
 
-  function syncSettings() {
-    btnXray.setAttribute('aria-pressed', String(optXray.checked));
-    engine.updateSettings({
-      xrayMode: optXray.checked,
-      showOcclusionCount: optOccBadge.checked,
-      unlimitedProps: optUnlimited.checked,
-      sfxEnabled: optSfx.checked,
-      maxSlots: Number(optSlots.value),
-      fpsCap: Number(optFpsCap.value),
-    });
+  // ---- 设置 ----
+  function setSound(on) {
+    btnSound.setAttribute('aria-pressed', String(on));
+    btnSound.setAttribute('aria-label', on ? '音效：开' : '音效：关');
+    engine.updateSettings({ sfxEnabled: on });
+    storageSet(SFX_KEY, on ? '1' : '0');
+  }
+
+  function toggleXray() {
+    optXray.checked = !optXray.checked;
+    engine.updateSettings({ xrayMode: optXray.checked });
   }
 
   function syncCustomOutputs() {
-    const tr = Number(optTriples.value);
-    valTriples.textContent = `${tr} 组 (${tr * 3} 张)`;
+    valTriples.textContent = `${Number(optTriples.value) * 3} 张`;
     valTypes.textContent = `${optTypes.value} 种`;
-    valBlinds.textContent = `${optBlinds.value} 张`;
+    valBlinds.textContent = `每侧 ${optBlinds.value} 张`;
+  }
+
+  if (UI) {
+    UI.initDrawer({ dialog: '#settings', trigger: btnSettings });
+    UI.initDevMode({
+      toggle: '#opt-devmode',
+      onChange: (on) => {
+        devMode = on;
+        if (!on && optXray.checked) {
+          optXray.checked = false;
+          engine.updateSettings({ xrayMode: false });
+        }
+      },
+    });
+    // L9：设置控件改完值后交还焦点，快捷键不再被吞
+    UI.blurOnChange(document);
+    optTheme.value = UI.getThemePreference();
+    optTheme.addEventListener('change', () => UI.setThemePreference(optTheme.value));
+  } else {
+    const dlg = $('settings');
+    btnSettings.addEventListener('click', () => dlg.showModal());
+    dlg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-ui-close]')) dlg.close();
+    });
+    optTheme.closest('.ui-field').hidden = true;
   }
 
   for (const btn of tabBtns) {
     btn.addEventListener('click', () => switchLevel(btn.dataset.level));
   }
 
-  btnXray.addEventListener('click', () => {
-    optXray.checked = !optXray.checked;
-    syncSettings();
-  });
-
-  btnRestart.addEventListener('click', () => {
-    switchLevel(engine.game.levelId);
-  });
+  btnSound.addEventListener('click', () => setSound(btnSound.getAttribute('aria-pressed') !== 'true'));
+  btnRestart.addEventListener('click', () => switchLevel(engine.game.levelId));
 
   propRemove3.addEventListener('click', () => engine.useRemoveThree());
   propUndo.addEventListener('click', () => engine.useUndo());
   propShuffle.addEventListener('click', () => engine.useShuffle());
   btnHint.addEventListener('click', () => engine.triggerHint());
-  btnAutoplay.addEventListener('click', () => {
-    engine.updateSettings({ autoPlay: !engine.settings.autoPlay });
-  });
 
-  for (const el of [optXray, optOccBadge, optUnlimited, optSfx, optSlots, optFpsCap]) {
-    el.addEventListener('change', syncSettings);
-  }
+  // L4：卡槽容量对进行中的对局改为“下一局生效”
+  optSlots.addEventListener('change', () => {
+    if (engine.setMaxSlots(Number(optSlots.value)) === 'next') {
+      toast(`卡槽改为 ${optSlots.value} 格，下一局生效`);
+    }
+  });
+  optUnlimited.addEventListener('change', () => engine.updateSettings({ unlimitedProps: optUnlimited.checked }));
+  optAutoplay.addEventListener('change', () => engine.updateSettings({ autoPlay: optAutoplay.checked }));
+  optXray.addEventListener('change', () => engine.updateSettings({ xrayMode: optXray.checked }));
+  optOccBadge.addEventListener('change', () => engine.updateSettings({ showOcclusionCount: optOccBadge.checked }));
+  optFpsCap.addEventListener('change', () => engine.updateSettings({ fpsCap: Number(optFpsCap.value) }));
 
   for (const slider of [optTriples, optTypes, optBlinds]) {
-    updateRangeProgressFallback(slider);
-    slider.addEventListener('input', () => {
-      updateRangeProgressFallback(slider);
-      syncCustomOutputs();
-    });
+    slider.addEventListener('input', syncCustomOutputs);
   }
-
   btnApplyCustom.addEventListener('click', () => switchLevel('custom'));
 
+  // ---- 快捷键（L9：只对真正的文本输入和打开的抽屉让路） ----
   window.addEventListener('keydown', (e) => {
-    if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT')) return;
-    if (e.code === 'KeyX') {
-      optXray.checked = !optXray.checked;
-      syncSettings();
-    } else if (e.code === 'KeyH') {
-      engine.triggerHint();
-    } else if (e.code === 'KeyR') {
-      switchLevel(engine.game.levelId);
-    } else if (e.code === 'KeyZ') {
-      engine.useUndo();
+    if (UI) {
+      if (UI.shouldIgnoreHotkey(e)) return;
+    } else if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) {
+      return;
     }
+    let action = null;
+    if (e.code === 'KeyH') action = () => engine.triggerHint();
+    else if (e.code === 'KeyR') action = () => switchLevel(engine.game.levelId);
+    else if (e.code === 'KeyZ') action = () => engine.useUndo();
+    else if (e.code === 'KeyX' && devMode) action = toggleXray;
+    if (!action) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    action();
   });
 
   syncCustomOutputs();
-  syncSettings();
+  setSound(storageGet(SFX_KEY) !== '0');
+  engine.updateSettings({
+    xrayMode: optXray.checked,
+    showOcclusionCount: optOccBadge.checked,
+    unlimitedProps: optUnlimited.checked,
+    fpsCap: Number(optFpsCap.value),
+  });
 })();

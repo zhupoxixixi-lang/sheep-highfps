@@ -1,315 +1,71 @@
-/* Pastoral meadow light/dark theme compliant with dark-mode & brand-consistent-forms */
-:root {
-  --bg-page-light: #edf5e4;
-  --bg-page-dark: #111813;
-  --bg-card-light: #ffffff;
-  --bg-card-dark: #1a231c;
-  --bg-subtle-light: #e5f0d8;
-  --bg-subtle-dark: #233026;
+/*
+ * 牧场三消：只放本页布局。Token、按钮、分段选择器、道具按钮、抽屉、弹层等通用样式来自 ../shared/ui.css。
+ */
 
-  --text-main-light: #1e2a1e;
-  --text-main-dark: #e8f1e6;
-  --text-muted-light: #4f634f;
-  --text-muted-dark: #9cb09c;
-
-  --border-light: #c8dbba;
-  --border-dark: #304234;
-
-  /* High-contrast pastoral forest/mint accent (>= 3:1 contrast in both themes) */
-  --brand-accent-light: #2b7a2f;
-  --brand-accent-dark: #6ee787;
-  --brand-accent-ink-light: #ffffff;
-  --brand-accent-ink-dark: #0b2610;
-
-  --bg-page: var(--bg-page-light);
-  --bg-card: var(--bg-card-light);
-  --bg-subtle: var(--bg-subtle-light);
-  --text-main: var(--text-main-light);
-  --text-muted: var(--text-muted-light);
-  --border-color: var(--border-light);
-  --brand-accent: var(--brand-accent-light);
-  --brand-accent-ink: var(--brand-accent-ink-light);
-
-  color-scheme: light dark;
-  accent-color: var(--brand-accent);
+body[data-game="sheep"] {
+  --shell-max: 720px;
+  /* 画布底色，与 config.js 的 THEME.light.bg / THEME.dark.bg 一致，避免画布缩放时露边 */
+  --sheep-stage-bg: #dcefc8;
+  /* 画布以外竖向元素的总高度（顶栏、关卡、状态行、提示、道具栏、间距），用于一屏放下（V10） */
+  --sheep-chrome-h: 300px;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg-page: var(--bg-page-dark);
-    --bg-card: var(--bg-card-dark);
-    --bg-subtle: var(--bg-subtle-dark);
-    --text-main: var(--text-main-dark);
-    --text-muted: var(--text-muted-dark);
-    --border-color: var(--border-dark);
-    --brand-accent: var(--brand-accent-dark);
-    --brand-accent-ink: var(--brand-accent-ink-dark);
-  }
+  :root:not([data-theme="light"]) body[data-game="sheep"] { --sheep-stage-bg: #1b2a1d; }
+}
+:root[data-theme="dark"] body[data-game="sheep"] { --sheep-stage-bg: #1b2a1d; }
+
+.sheep-shell {
+  gap: 10px;
 }
 
-@supports (color: light-dark(white, black)) {
-  :root {
-    --bg-page: light-dark(var(--bg-page-light), var(--bg-page-dark));
-    --bg-card: light-dark(var(--bg-card-light), var(--bg-card-dark));
-    --bg-subtle: light-dark(var(--bg-subtle-light), var(--bg-subtle-dark));
-    --text-main: light-dark(var(--text-main-light), var(--text-main-dark));
-    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
-    --border-color: light-dark(var(--border-light), var(--border-dark));
-    --brand-accent: light-dark(var(--brand-accent-light), var(--brand-accent-dark));
-    --brand-accent-ink: light-dark(var(--brand-accent-ink-light), var(--brand-accent-ink-dark));
-  }
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html {
-  touch-action: manipulation;
-  -webkit-text-size-adjust: 100%;
-}
-
-body {
-  margin: 0;
-  min-height: 100dvh;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: var(--bg-page);
-  color: var(--text-main);
-  line-height: 1.45;
-  accent-color: var(--brand-accent);
-  -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: contain;
-}
-
-.app-shell {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+/* 关卡说明 + 剩余牌数：单行 */
+.sheep-status {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--s-3);
+  min-width: 0;
+  color: var(--c-text-2);
+  font-size: var(--fs-hint);
+  line-height: 1.5;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.hub-back-link {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-  padding: 5px 9px;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-  color: var(--text-main);
-  font-size: 0.78rem;
-  font-weight: 700;
+.sheep-status__desc {
+  min-width: 0;
   white-space: nowrap;
-  flex-shrink: 0;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.hub-back-link:hover {
-  border-color: var(--brand-accent);
-  color: var(--brand-accent);
-}
-
-.brand-badge {
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--brand-accent);
-  color: var(--brand-accent-ink);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-weight: 800;
-  font-size: 0.84rem;
-  letter-spacing: 0.06em;
-}
-
-.brand h1 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.subtitle {
-  margin: 2px 0 0;
-  font-size: 0.82rem;
-  color: var(--text-muted);
-}
-
-.telemetry-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  background: var(--bg-card);
-}
-
-.metric {
-  display: flex;
-  flex-direction: column;
-  min-width: 62px;
-}
-
-.metric-label {
-  font-size: 0.7rem;
-  color: var(--text-muted);
-}
-
-.metric-value {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.88rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.metric-value.accent {
-  color: var(--brand-accent);
-}
-
-.sparkline {
-  display: block;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-}
-
-/* Main two-column workspace */
-.workspace-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 680px) minmax(290px, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.stage-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  max-width: 100%;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.06);
-}
-
-.side-column {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.level-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.tab-btn {
-  appearance: none;
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-  color: var(--text-main);
-  border-radius: 9px;
-  padding: 7px 6px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.tab-btn:hover {
-  border-color: var(--brand-accent);
-}
-
-.tab-btn.active {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
-  color: var(--brand-accent-ink);
-}
-
-.stage-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.level-desc {
-  font-size: 0.81rem;
-  color: var(--text-muted);
-}
-
-.quick-toggles {
-  display: flex;
-  gap: 6px;
-}
-
-.chip-btn,
-.apply-btn {
-  appearance: none;
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-  color: var(--text-main);
-  border-radius: 8px;
-  padding: 5px 10px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.chip-btn[aria-pressed="true"],
-.apply-btn {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
-  color: var(--brand-accent-ink);
-}
-
-.apply-btn {
-  padding: 8px 12px;
-  width: 100%;
-  margin-top: 2px;
-}
-
-.canvas-wrap {
-  width: 100%;
-  border-radius: 14px;
   overflow: hidden;
-  border: 2px solid var(--border-color);
-  display: flex;
-  justify-content: center;
-  background: #a7df6b;
+  text-overflow: ellipsis;
+}
+
+.sheep-status__rem {
+  flex: none;
+  white-space: nowrap;
+}
+
+.sheep-status__rem strong {
+  color: var(--c-text);
+  font-weight: var(--fw-bold);
+}
+
+/* 舞台宽度跟随画布，居中 */
+.sheep-stage {
+  align-self: center;
+  max-width: 100%;
+  background: var(--sheep-stage-bg);
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  .canvas-wrap {
-    background: #152419;
-  }
-}
-
+/*
+ * 画布尺寸：宽度取三者最小值——逻辑宽 680、视口宽减去左右留白、按剩余高度换算出的宽度（680/720）。
+ * 这样桌面 1440×900 和手机 375×812 都能一屏放下画布和道具栏。
+ */
 .sheep-canvas {
   display: block;
-  width: 100%;
+  width: min(680px, calc(100vw - 34px), max(260px, calc((100dvh - var(--sheep-chrome-h)) * 0.9444)));
+  max-width: 100%;
   height: auto;
   aspect-ratio: 680 / 720;
   touch-action: manipulation;
@@ -318,447 +74,55 @@ body {
   -webkit-touch-callout: none;
 }
 
-.tab-btn,
-.chip-btn,
-.prop-btn,
-.apply-btn {
-  touch-action: manipulation;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
+/* 共享 .ui-modal 宽度按视口算（100vw - 32px），放进比视口窄的舞台时会溢出；这里改为按舞台宽度收缩 */
+.sheep-stage .ui-overlay > .ui-modal {
+  width: min(400px, 100%);
 }
 
-.props-bar {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 7px;
+.sheep-hint {
+  text-align: center;
 }
 
-.prop-btn {
-  position: relative;
-  appearance: none;
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-  color: var(--text-main);
-  border-radius: 10px;
-  padding: 9px 6px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  transition: transform 0.08s ease, border-color 0.15s ease;
+.sheep-keys {
+  margin-top: -2px;
+  text-align: center;
+  font-size: var(--fs-xs);
 }
 
-.prop-btn:hover:not(:disabled) {
-  border-color: var(--brand-accent);
+.ui-toolbar .ui-tool {
+  min-width: 72px;
 }
 
-.prop-btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-.prop-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.prop-btn.accent,
-.prop-btn[aria-pressed="true"] {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
-  color: var(--brand-accent-ink);
-}
-
-.prop-badge {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 0.72rem;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.12);
-}
-
-.hint-banner {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 9px;
-  background: var(--bg-subtle);
-  font-size: 0.81rem;
-  color: var(--text-main);
-}
-
-.hint-banner code {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-
-/* Right workbench */
-.workbench {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  overflow: hidden;
-}
-
-.workbench-summary {
-  padding: 12px 14px;
-  cursor: pointer;
-  font-weight: 700;
-  font-size: 0.92rem;
-  background: var(--bg-subtle);
-  list-style: none;
-}
-
-.workbench-summary::-webkit-details-marker {
+/* 音效按钮：开 / 关两个图标按 aria-pressed 切换 */
+.sheep-sound[aria-pressed="true"] .sheep-sound__off,
+.sheep-sound[aria-pressed="false"] .sheep-sound__on {
   display: none;
 }
 
-.workbench-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.workbench-title::before {
-  content: "▸";
-  display: inline-block;
-  transition: transform 0.15s ease;
-}
-
-.workbench[open] .workbench-title::before {
-  transform: rotate(90deg);
-}
-
-.panel-stack {
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.panel {
-  margin: 0;
-  padding: 11px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.panel legend {
-  padding: 0 6px;
-  font-size: 0.83rem;
-  font-weight: 700;
-  color: var(--brand-accent);
-}
-
-.check-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 0.81rem;
-  cursor: pointer;
-}
-
-.check-row input[type="checkbox"] {
-  margin-top: 2px;
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.field-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.81rem;
-}
-
-.field-row select {
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-subtle);
-  color: var(--text-main);
-  font-size: 0.81rem;
-}
-
-.slider-row {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 0.81rem;
-}
-
-.slider-head {
-  display: flex;
+/* 抽屉里的滑块标题行：标题左、数值右 */
+.sheep-field-row {
+  flex-direction: row;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 6px;
 }
 
-.slider-head output {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-weight: 700;
-  color: var(--brand-accent);
+.ui-drawer .ui-btn--block {
+  margin-top: var(--s-2);
 }
 
-.slider-row input[type="range"] {
-  width: 100%;
-  cursor: pointer;
-}
-
-.algo-note {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  font-size: 0.79rem;
-}
-
-.algo-note h2 {
-  margin: 0 0 5px;
-  font-size: 0.84rem;
-}
-
-.algo-note p {
-  margin: 0 0 6px;
-  font-weight: 600;
-  color: var(--brand-accent);
-}
-
-.algo-note ul {
-  margin: 0;
-  padding-left: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-/* Progressive enhancement fallback for browsers without accent-color */
-@supports not (accent-color: auto) {
-  .check-row input[type="checkbox"].visually-hidden-fallback {
-    position: absolute !important;
-    clip-path: inset(50%) !important;
-    overflow: hidden !important;
-    width: 1px !important;
-    height: 1px !important;
-    margin: -1px !important;
-    padding: 0 !important;
-    border: 0 !important;
-    white-space: nowrap !important;
-  }
-
-  .check-row {
-    position: relative;
-    padding-left: 1.6rem;
-  }
-
-  .check-row input[type="checkbox"] + span::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 2px;
-    width: 1.05rem;
-    height: 1.05rem;
-    border: 2px solid var(--border-color);
-    border-radius: 4px;
-    background: var(--bg-card);
-  }
-
-  .check-row input[type="checkbox"]:focus-visible + span::before {
-    outline: 2px solid var(--brand-accent);
-    outline-offset: 2px;
-  }
-
-  .check-row input[type="checkbox"]:checked + span::before {
-    background-color: var(--brand-accent);
-    border-color: var(--brand-accent);
-  }
-
-  .check-row input[type="checkbox"]:checked + span::after {
-    content: "✓";
-    position: absolute;
-    left: 0.22rem;
-    top: 0;
-    color: var(--brand-accent-ink);
-    font-weight: 700;
-    font-size: 0.85rem;
-  }
-
-  input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
-  }
-
-  input[type="range"]::-webkit-slider-runnable-track {
-    width: 100%;
-    height: 6px;
-    background: linear-gradient(
-      to right,
-      var(--brand-accent) var(--progress, 50%),
-      var(--border-color) var(--progress, 50%)
-    );
-    border-radius: 999px;
-  }
-
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--brand-accent);
-    margin-top: -5px;
-  }
-}
-
-@media (max-width: 960px) {
-  .workspace-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* iOS / mobile portrait: fit topbar + level tabs + full meadow & trough + 5 prop buttons in ONE screen */
 @media (max-width: 640px) {
-  .app-shell {
-    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-    gap: 8px;
+  body[data-game="sheep"] {
+    --sheep-chrome-h: 290px;
   }
 
-  .topbar {
-    gap: 6px;
+  .ui-toolbar {
     flex-wrap: nowrap;
-  }
-
-  .brand {
-    gap: 8px;
-    min-width: 0;
-    flex: 1 1 0;
-  }
-
-  .brand > div {
-    min-width: 0;
-    overflow: hidden;
-  }
-
-  .hub-back-link {
-    padding: 4px 7px;
-    font-size: 0.7rem;
-  }
-
-  .brand-badge {
-    display: none;
-  }
-
-  .brand h1 {
-    font-size: 0.9rem;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .subtitle,
-  .sparkline,
-  .metric:nth-child(2),
-  .metric:nth-child(4) {
-    display: none;
-  }
-
-  .telemetry-strip {
-    padding: 4px 8px;
-    gap: 8px;
-    border-radius: 9px;
-    flex-shrink: 0;
-  }
-
-  .metric {
-    min-width: 46px;
-  }
-
-  .metric-label {
-    font-size: 0.62rem;
-  }
-
-  .metric-value {
-    font-size: 0.75rem;
-  }
-
-  .stage-card {
-    padding: 8px;
     gap: 6px;
-    border-radius: 14px;
   }
 
-  .level-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
-  }
-
-  .tab-btn {
-    padding: 6px 2px;
-    font-size: 0.72rem;
-    border-radius: 7px;
-    white-space: nowrap;
-  }
-
-  .stage-meta {
-    gap: 6px;
-    flex-wrap: nowrap;
-    min-width: 0;
-  }
-
-  .level-desc {
-    font-size: 0.72rem;
-    min-width: 0;
+  .ui-toolbar .ui-tool {
     flex: 1 1 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .quick-toggles {
-    flex-shrink: 0;
-  }
-
-  .chip-btn {
-    padding: 4px 7px;
-    font-size: 0.71rem;
-    white-space: nowrap;
-  }
-
-  /* Constrain canvas height so board + wooden trough + 5 buttons fit in 1 viewport without scrolling */
-  .sheep-canvas {
-    width: auto;
-    max-width: 100%;
-    max-height: min(calc(100dvh - 252px), 520px);
-  }
-
-  .props-bar {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
-  }
-
-  .prop-btn {
-    padding: 5px 2px;
-    min-height: 44px;
-    font-size: 0.7rem;
-    border-radius: 8px;
-    justify-content: center;
-  }
-
-  .prop-badge {
-    font-size: 0.66rem;
-    padding: 0 5px;
-  }
-
-  .hint-banner {
-    padding: 5px 8px;
-    font-size: 0.72rem;
-    line-height: 1.35;
+    min-width: 0;
+    padding-inline: 4px;
   }
 }

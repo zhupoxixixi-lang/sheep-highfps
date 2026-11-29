@@ -12,10 +12,17 @@
     return lerp(current, target, 1 - Math.exp(-lambda * dtSec));
   }
 
+  function resolveDarkTheme() {
+    const UI = root.ArcadeUI;
+    if (UI && typeof UI.isDarkTheme === 'function') return UI.isDarkTheme();
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+
   /**
-   * 240Hz-native Canvas renderer & interaction loop for Sheep-a-Sheep.
-   * All tile motions, slot sliding, card flips, meadow grass sway, and match-3
-   * bursts are driven purely by continuous deltaTime (zero frame-rate coupling).
+   * Canvas renderer & interaction loop.
+   * All tile motions, slot sliding and match-3 bursts are driven purely by
+   * continuous deltaTime (zero frame-rate coupling). Cards, icons and the static
+   * background are baked into offscreen caches; render() only blits them.
    */
   class SheepCanvasEngine {
     constructor(canvas, callbacks = {}) {
@@ -35,9 +42,10 @@
         unlimitedProps: false,
       };
 
-      this.systemDark =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      this.dark = resolveDarkTheme();
+      this.theme = this.dark ? CONFIG.THEME.dark : CONFIG.THEME.light;
+      this.pendingMaxSlots = null; // L4：对局进行中改卡槽容量，下一局生效
+      this.cssScale = 1; // 画布 CSS 宽度 / 逻辑宽度，用于保证画布文字 >= 12 CSS px
 
       this.game = new Board.SheepGameState({
         levelId: 'level1',
@@ -48,6 +56,8 @@
       // Visual state per tile ID: { x, y, scale, alpha, rotation, arcBoost }
       this.visuals = new Map();
       this.cardCache = new Map();
+      this.grayIconCache = new Map();
+      this.bgCache = null;
       this.dyingTiles = []; // tiles currently playing match-3 pop animation
       this.particles = [];
       this.floatingTexts = [];
@@ -57,8 +67,6 @@
       this.comboCount = 0;
       this.comboResetTimer = 0;
       this.autoPlayTimer = 0;
-      this.grassTime = 0;
-      this.overlayButtons = [];
 
       // Telemetry
       this.rafId = 0;
@@ -69,7 +77,6 @@
       this.frameTimes = [];
       this.maxFrameHistory = 96;
 
-      this.grassTufts = this.createGrassTufts();
       this.setupHiDPI();
       this.syncAllVisualsInstant();
       this.bindEvents();
@@ -77,37 +84,50 @@
       this.emitState();
     }
 
-    createGrassTufts() {
-      const tufts = [];
-      const rng = Board.createRng(20261128);
-      for (let i = 0; i < 24; i++) {
-        tufts.push({
-          x: 24 + rng() * (this.layout.width - 48),
-          y: 28 + rng() * (this.layout.height - 150),
-          phase: rng() * Math.PI * 2,
-          scale: 0.7 + rng() * 0.55,
-        });
-      }
-      return tufts;
-    }
-
     setupHiDPI() {
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const targetW = Math.round(this.layout.width * dpr);
+      const targetH = Math.round(this.layout.height * dpr);
+      this.updateCssScale();
+      // L19：dpr 与背板尺寸都没变时直接返回，避免地址栏伸缩时反复重建背板
+      if (dpr === this.dpr && this.canvas.width === targetW && this.canvas.height === targetH) return;
       this.dpr = dpr;
-      this.canvas.width = Math.round(this.layout.width * dpr);
-      this.canvas.height = Math.round(this.layout.height * dpr);
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.bgCache = null;
+    }
+
+    updateCssScale() {
+      const w = this.canvas.getBoundingClientRect().width;
+      if (w > 0) this.cssScale = w / this.layout.width;
+    }
+
+    /** 画布内文字的逻辑字号：至少 minLogical，且换算到屏幕上不小于 minCss 像素（B3）。 */
+    fontPx(minLogical, minCss = 12) {
+      return Math.max(minLogical, Math.ceil(minCss / Math.max(0.2, this.cssScale)));
+    }
+
+    setDarkTheme(dark) {
+      if (dark === this.dark) return;
+      this.dark = dark;
+      this.theme = dark ? CONFIG.THEME.dark : CONFIG.THEME.light;
+      this.bgCache = null; // cardCache 的 key 本身带深浅色标记，不用清
     }
 
     bindEvents() {
       window.addEventListener('resize', () => this.setupHiDPI());
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => this.updateCssScale()).observe(this.canvas);
+      }
 
-      // Respect modern-web-guidance dark-mode rule: listen to matchMedia change event
-      if (typeof window.matchMedia === 'function') {
+      // 主题：优先跟随共享层（含手动选择的浅色/深色），否则跟随系统
+      const UI = root.ArcadeUI;
+      if (UI && typeof UI.onThemeChange === 'function') {
+        UI.onThemeChange((dark) => this.setDarkTheme(dark));
+      } else if (typeof window.matchMedia === 'function') {
         const mq = window.matchMedia('(prefers-color-scheme: dark)');
-        const onChange = (e) => {
-          this.systemDark = e.matches;
-        };
+        const onChange = (e) => this.setDarkTheme(e.matches);
         if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
         else if (typeof mq.addListener === 'function') mq.addListener(onChange);
       }
@@ -116,9 +136,7 @@
         const pt = this.toLogicalCoords(e);
         const hit = this.hitTestTile(pt.x, pt.y);
         this.hoveredTileId = hit ? hit.id : null;
-
-        const overBtn = this.hitTestOverlayButton(pt.x, pt.y);
-        this.canvas.style.cursor = hit || overBtn ? 'pointer' : 'default';
+        this.canvas.style.cursor = hit ? 'pointer' : 'default';
       });
 
       this.canvas.addEventListener('pointerleave', () => {
@@ -128,14 +146,6 @@
       this.canvas.addEventListener('pointerdown', (e) => {
         if (e.button > 1) return;
         const pt = this.toLogicalCoords(e);
-
-        // Handle victory / defeat overlay CTA buttons first
-        const btn = this.hitTestOverlayButton(pt.x, pt.y);
-        if (btn) {
-          btn.onClick();
-          return;
-        }
-
         const hit = this.hitTestTile(pt.x, pt.y);
         if (hit) {
           this.performPick(hit.id);
@@ -271,15 +281,6 @@
       return null;
     }
 
-    hitTestOverlayButton(px, py) {
-      for (const b of this.overlayButtons) {
-        if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
-          return b;
-        }
-      }
-      return null;
-    }
-
     performPick(tileId) {
       const res = this.game.pickTile(tileId);
       if (!res.ok) return res;
@@ -310,7 +311,7 @@
         }
         this.spawnBurst(targetX + sg.tileW / 2, sg.slotY + sg.tileH / 2, res.tile.type);
         this.floatingTexts.push({
-          text: this.comboCount > 1 ? `三消 ×${this.comboCount}!` : '+3 消除!',
+          text: this.comboCount > 1 ? `连消 ×${this.comboCount}` : '消除！',
           x: targetX + sg.tileW / 2,
           y: sg.slotY - 8,
           age: 0,
@@ -384,17 +385,45 @@
       this.settings.autoPlay = false;
       this.hintTileId = null;
       this.comboCount = 0;
+      if (this.pendingMaxSlots !== null) {
+        this.settings.maxSlots = this.pendingMaxSlots;
+        this.pendingMaxSlots = null;
+      }
       this.game.resetLevel(levelId, { customConfig });
+      this.game.setMaxSlots(this.settings.maxSlots);
+      this.bgCache = null;
       this.syncAllVisualsInstant();
       this.emitState();
     }
 
+    /**
+     * L4：卡槽容量。对局还没动过时立即生效；进行中（或已结束）则记为“下一局生效”，
+     * 这样既不会因为调小而软锁，也堵住了失败后调大卡槽“复活”的路径。
+     * @returns {'now'|'next'}
+     */
+    setMaxSlots(n) {
+      const v = Math.max(7, Math.min(9, Number(n) || 7));
+      if (this.game.status === 'PLAYING' && this.game.moves === 0) {
+        this.settings.maxSlots = v;
+        this.pendingMaxSlots = null;
+        this.game.setMaxSlots(v);
+        this.bgCache = null;
+        this.emitState();
+        return 'now';
+      }
+      this.pendingMaxSlots = v === this.game.maxSlots ? null : v;
+      this.emitState();
+      return this.pendingMaxSlots === null ? 'now' : 'next';
+    }
+
     updateSettings(patch) {
-      Object.assign(this.settings, patch);
+      const { maxSlots, ...rest } = patch;
+      Object.assign(this.settings, rest);
       this.audio.enabled = this.settings.sfxEnabled;
       this.game.unlimitedProps = this.settings.unlimitedProps;
-      if (patch.maxSlots !== undefined) {
-        this.game.setMaxSlots(patch.maxSlots);
+      if (maxSlots !== undefined) {
+        this.setMaxSlots(maxSlots);
+        return;
       }
       this.emitState();
     }
@@ -405,11 +434,13 @@
         levelId: this.game.levelId,
         levelConfig: this.game.levelConfig,
         status: this.game.status,
-        remaining: this.game.getRemainingBoardCount(),
+        remaining: this.game.getBoardCount(),
         total: this.game.tiles.length,
         clickableCount: this.game.getClickableTiles().length,
         slotCount: this.game.slot.length,
         maxSlots: this.game.maxSlots,
+        pendingMaxSlots: this.pendingMaxSlots,
+        onSolutionPath: this.game.onSolutionPath,
         blindLeft: blinds.left,
         blindRight: blinds.right,
         props: { ...this.game.props },
@@ -425,7 +456,7 @@
     spawnBurst(cx, cy, typeId, count = 14) {
       const typeInfo = CONFIG.TILE_TYPES.find((t) => t.id === typeId);
       const baseColor = typeInfo ? typeInfo.color : '#22c55e';
-      const colors = [baseColor, '#facc15', '#ffffff', '#4ade80'];
+      const colors = [baseColor, '#ffd43b', '#ffffff', '#69db7c'];
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
         const speed = 90 + Math.random() * 190;
@@ -443,7 +474,6 @@
     }
 
     stepAnimations(dtSec) {
-      this.grassTime += dtSec;
       this.hintPulse += dtSec * 5;
 
       if (this.comboResetTimer > 0) {
@@ -461,13 +491,13 @@
             this.performPick(rec.tile.id);
           } else {
             this.settings.autoPlay = false;
-            this.callbacks.onHint?.(rec || { reason: '已无安全步，请尝试道具', isDanger: true });
+            this.callbacks.onHint?.(rec || { reason: '没有安全的步了', isDanger: true });
             this.emitState();
           }
         }
       }
 
-      // 240Hz exponential spring smoothing for every tile
+      // Exponential spring smoothing for every tile
       for (const tile of this.game.tiles) {
         if (tile.zone === 'removed') continue;
         const target = this.getTileTargetPos(tile);
@@ -515,112 +545,163 @@
       this.floatingTexts = this.floatingTexts.filter((ft) => ft.age < ft.duration);
     }
 
-    drawMeadowBackground(ctx) {
+    /** 静态背景（底色、点阵、暂存区虚线位、卡槽托盘）烘焙进一张离屏画布。 */
+    getBackground() {
+      const dpr = this.dpr || 1;
+      const key = `${this.dark ? 1 : 0}|${dpr}|${this.game.maxSlots}`;
+      if (this.bgCache && this.bgCache.key === key) return this.bgCache.canvas;
+
       const L = this.layout;
-      const grad = ctx.createLinearGradient(0, 0, 0, L.height);
-      if (this.systemDark) {
-        grad.addColorStop(0, '#1e3222');
-        grad.addColorStop(1, '#152419');
-      } else {
-        grad.addColorStop(0, '#c8ef96');
-        grad.addColorStop(1, '#a7df6b');
-      }
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, L.width, L.height);
+      const T = this.theme;
+      const off = document.createElement('canvas');
+      off.width = Math.round(L.width * dpr);
+      off.height = Math.round(L.height * dpr);
+      const c = off.getContext('2d');
+      c.scale(dpr, dpr);
 
-      // Soft decorative grass tufts swaying smoothly at 240Hz
-      ctx.save();
-      ctx.strokeStyle = this.systemDark ? 'rgba(134, 239, 172, 0.16)' : 'rgba(63, 125, 32, 0.22)';
-      ctx.lineWidth = 2;
-      ctx.lineCap = 'round';
-      for (const tuft of this.grassTufts) {
-        const sway = Math.sin(this.grassTime * 2.2 + tuft.phase) * 3.5;
-        const s = tuft.scale;
-        ctx.beginPath();
-        ctx.moveTo(tuft.x, tuft.y);
-        ctx.quadraticCurveTo(tuft.x - 4 * s + sway, tuft.y - 8 * s, tuft.x - 6 * s + sway, tuft.y - 12 * s);
-        ctx.moveTo(tuft.x, tuft.y);
-        ctx.quadraticCurveTo(tuft.x + sway, tuft.y - 9 * s, tuft.x + 1 * s + sway, tuft.y - 14 * s);
-        ctx.moveTo(tuft.x, tuft.y);
-        ctx.quadraticCurveTo(tuft.x + 5 * s + sway, tuft.y - 8 * s, tuft.x + 7 * s + sway, tuft.y - 11 * s);
-        ctx.stroke();
-      }
-      ctx.restore();
+      c.fillStyle = T.bg;
+      c.fillRect(0, 0, L.width, L.height);
 
-      // Subtle labels for blind stacks & staging tray
-      ctx.save();
-      ctx.font = '700 11px system-ui, -apple-system, "PingFang SC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = this.systemDark ? 'rgba(226, 232, 240, 0.55)' : 'rgba(38, 83, 24, 0.65)';
-      const blinds = this.game.getBlindRemaining();
-      if (blinds.left > 0) {
-        ctx.fillText(`左盲堆 (${blinds.left})`, L.leftBlindX + L.tileW / 2, L.blindBaseY + L.tileH + 18);
-      }
-      if (blinds.right > 0) {
-        ctx.fillText(`右盲堆 (${blinds.right})`, L.rightBlindX + L.tileW / 2, L.blindBaseY + L.tileH + 18);
+      // 稀疏点阵纹理
+      c.fillStyle = T.dots;
+      for (let y = 18, row = 0; y < L.height; y += 28, row++) {
+        for (let x = 14 + (row % 2) * 14; x < L.width; x += 28) {
+          c.beginPath();
+          c.arc(x, y, 1.6, 0, Math.PI * 2);
+          c.fill();
+        }
       }
 
-      // Staging area subtle slots
+      // 暂存区：三个虚线槽位（不写文字，槽位本身已经自解释）
+      c.lineWidth = 1.5;
+      c.setLineDash([5, 4]);
       for (let col = 0; col < 3; col++) {
         const sx = L.stagingStartX + col * L.stagingGapX;
-        ctx.fillStyle = this.systemDark ? 'rgba(15, 23, 42, 0.28)' : 'rgba(255, 255, 255, 0.34)';
-        ctx.strokeStyle = this.systemDark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(63, 125, 32, 0.28)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.roundRect(sx, L.stagingY, L.tileW * 0.94, L.tileH * 0.94, 9);
-        ctx.fill();
-        ctx.stroke();
+        c.fillStyle = T.slotFill;
+        c.strokeStyle = T.slotDash;
+        c.beginPath();
+        c.roundRect(sx, L.stagingY, L.tileW * 0.94, L.tileH * 0.94, 9);
+        c.fill();
+        c.stroke();
       }
-      ctx.setLineDash([]);
-      ctx.fillText('移出 3 张暂存区', L.width / 2, L.stagingY + L.tileH * 0.94 + 14);
-      ctx.restore();
-    }
+      c.setLineDash([]);
 
-    drawSlotTrough(ctx) {
+      // 卡槽：圆角浅色托盘 + 虚线槽位
       const sg = this.getSlotGeometry();
-      const L = this.layout;
-      const danger = this.game.slot.length >= this.game.maxSlots - 1 && this.game.status === 'PLAYING';
+      c.fillStyle = T.shadow;
+      c.beginPath();
+      c.roundRect(sg.trayX, sg.trayY + 2, sg.trayW, sg.trayH, 16);
+      c.fill();
+      c.fillStyle = T.trayFill;
+      c.strokeStyle = T.trayLine;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.roundRect(sg.trayX, sg.trayY, sg.trayW, sg.trayH, 16);
+      c.fill();
+      c.stroke();
 
-      ctx.save();
-      // Wooden fence trough outer box
-      ctx.fillStyle = this.systemDark ? '#4a311c' : '#9c6633';
-      ctx.strokeStyle = danger ? '#ef4444' : this.systemDark ? '#7c5330' : '#6f451d';
-      ctx.lineWidth = danger ? 3 : 2.5;
-      ctx.beginPath();
-      ctx.roundRect(sg.trayX, sg.trayY, sg.trayW, sg.trayH, 14);
-      ctx.fill();
-      ctx.stroke();
-
-      // Inner recessed trough
-      ctx.fillStyle = this.systemDark ? '#322012' : '#c69258';
-      ctx.beginPath();
-      ctx.roundRect(sg.trayX + 6, sg.trayY + 6, sg.trayW - 12, sg.trayH - 12, 10);
-      ctx.fill();
-
-      // Individual slot markers
+      c.setLineDash([5, 4]);
       for (let i = 0; i < sg.count; i++) {
         const sx = sg.startX + i * (sg.tileW + L.slotGap);
-        ctx.fillStyle = this.systemDark ? 'rgba(0,0,0,0.25)' : 'rgba(111, 69, 29, 0.18)';
-        ctx.beginPath();
-        ctx.roundRect(sx, sg.slotY, sg.tileW, sg.tileH, 8);
-        ctx.fill();
+        c.fillStyle = T.slotFill;
+        c.strokeStyle = T.slotDash;
+        c.beginPath();
+        c.roundRect(sx, sg.slotY, sg.tileW, sg.tileH, 8);
+        c.fill();
+        c.stroke();
       }
+      c.setLineDash([]);
+
+      this.bgCache = { key, canvas: off };
+      return off;
+    }
+
+    drawBackground(ctx) {
+      const L = this.layout;
+      ctx.drawImage(this.getBackground(), 0, 0, L.width, L.height);
+
+      // 卡槽只剩一格时，托盘描边变红提醒
+      const danger = this.game.status === 'PLAYING' && this.game.slot.length >= this.game.maxSlots - 1;
+      if (danger) {
+        const sg = this.getSlotGeometry();
+        ctx.save();
+        ctx.strokeStyle = this.theme.danger;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(sg.trayX, sg.trayY, sg.trayW, sg.trayH, 16);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /** 两侧牌堆的剩余数量：画在堆下方的计数徽标（V13），字号保证手机上也看得清。 */
+    drawBlindBadges(ctx) {
+      const blinds = this.game.getBlindRemaining();
+      if (!blinds.left && !blinds.right) return;
+      const L = this.layout;
+      const T = this.theme;
+      const fs = this.fontPx(22, 12);
+      const h = Math.round(fs * 1.3);
+      ctx.save();
+      ctx.font = `700 ${fs}px ${CONFIG.CANVAS_FONT_NUM}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const draw = (count, x) => {
+        if (!count) return;
+        const text = String(count);
+        const w = Math.max(h, ctx.measureText(text).width + h * 0.7);
+        const cx = x + L.tileW / 2;
+        const cy = L.blindBaseY + L.tileH + 10 + h / 2;
+        ctx.fillStyle = T.accent;
+        ctx.beginPath();
+        ctx.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2);
+        ctx.fill();
+        ctx.fillStyle = T.onAccent;
+        ctx.fillText(text, cx, cy + 1);
+      };
+      draw(blinds.left, L.leftBlindX);
+      draw(blinds.right, L.rightBlindX);
       ctx.restore();
     }
 
+    /** 去饱和后的图标（被压牌用），每种图标只算一次。 */
+    getGrayIcon(typeId, dpr) {
+      const key = `${typeId}@${dpr}`;
+      if (this.grayIconCache.has(key)) return this.grayIconCache.get(key);
+      const src = Icons.getIconCanvas(typeId, dpr);
+      const off = document.createElement('canvas');
+      off.width = src.width;
+      off.height = src.height;
+      const c = off.getContext('2d');
+      c.drawImage(src, 0, 0);
+      c.globalCompositeOperation = 'saturation';
+      c.globalAlpha = 0.7;
+      c.fillStyle = 'hsl(0, 0%, 50%)';
+      c.fillRect(0, 0, off.width, off.height);
+      c.globalAlpha = 1;
+      c.globalCompositeOperation = 'destination-in';
+      c.drawImage(src, 0, 0);
+      this.grayIconCache.set(key, off);
+      return off;
+    }
+
+    /**
+     * 牌面离屏缓存（B5）：白色圆角卡 + 2px 中性灰底边 + 一级柔影，图标居中。
+     * 被压牌：图标去饱和，再整体覆盖 55% 背景色（偏亮，不再压深色蒙版）。
+     * key 结构保持：类型 | 是否被压 | xray | 深色 | dpr。
+     */
     getCardSprite(typeId, isBlocked, xrayMode) {
       const dpr = Math.max(2, Math.ceil(this.dpr || 2));
-      const key = `${typeId}|${isBlocked ? 1 : 0}|${xrayMode ? 1 : 0}|${this.systemDark ? 1 : 0}|${dpr}`;
+      const key = `${typeId}|${isBlocked ? 1 : 0}|${xrayMode ? 1 : 0}|${this.dark ? 1 : 0}|${dpr}`;
       if (this.cardCache.has(key)) return this.cardCache.get(key);
 
       const L = this.layout;
-      const pad = 4; // room for shadow & stroke
+      const T = this.theme;
+      const pad = 4; // room for shadow
       const w = L.tileW;
       const h = L.tileH;
-      const lip = 6;
+      const edge = 2.5;
       const radius = 9;
-      const typeInfo = CONFIG.TILE_TYPES.find((t) => t.id === typeId) || CONFIG.TILE_TYPES[0];
 
       const off = document.createElement('canvas');
       off.width = Math.ceil((w + pad * 2) * dpr);
@@ -629,43 +710,33 @@
       c.scale(dpr, dpr);
       c.translate(pad, pad);
 
-      // Drop shadow
-      c.fillStyle = 'rgba(0, 0, 0, 0.2)';
+      // 一级柔影：rgba(0,0,0,.12)，偏移 (0, 2)
+      c.fillStyle = T.shadow;
       c.beginPath();
-      c.roundRect(1, 3, w, h, radius);
+      c.roundRect(0, 2, w, h, radius);
       c.fill();
 
-      // Classic green underside base lip
-      c.fillStyle = isBlocked
-        ? this.systemDark ? '#274429' : '#4a7a36'
-        : this.systemDark ? '#3a7a3e' : '#5ea832';
-      c.strokeStyle = this.systemDark ? '#1a2e1c' : '#2d5918';
-      c.lineWidth = 1.6;
+      // 中性灰底边
+      c.fillStyle = T.cardEdge;
       c.beginPath();
       c.roundRect(0, 0, w, h, radius);
       c.fill();
+
+      // 白色牌面
+      c.fillStyle = T.card;
+      c.strokeStyle = T.cardLine;
+      c.lineWidth = 1;
+      c.beginPath();
+      c.roundRect(0.5, 0.5, w - 1, h - edge - 0.5, radius - 0.5);
+      c.fill();
       c.stroke();
 
-      // Cream top face
-      c.fillStyle = this.systemDark ? '#e8eedf' : '#f8fced';
-      c.beginPath();
-      c.roundRect(1, 1, w - 2, h - lip, radius - 1);
-      c.fill();
+      const iconCanvas = isBlocked ? this.getGrayIcon(typeId, dpr) : Icons.getIconCanvas(typeId, dpr);
+      const iconSize = Math.min(w - 8, h - edge - 8);
+      c.drawImage(iconCanvas, (w - iconSize) / 2, (h - edge - iconSize) / 2, iconSize, iconSize);
 
-      // Pastel inner tint
-      c.fillStyle = typeInfo.bg;
-      c.beginPath();
-      c.roundRect(4, 4, w - 8, h - lip - 6, 6);
-      c.fill();
-
-      // Crisp cached vector icon
-      const iconCanvas = Icons.getIconCanvas(typeId, dpr);
-      const iconSize = Math.min(w - 10, h - lip - 7);
-      c.drawImage(iconCanvas, (w - iconSize) / 2, (h - lip - iconSize) / 2 + 1, iconSize, iconSize);
-
-      // Dim overlay for blocked tiles
       if (isBlocked) {
-        c.fillStyle = xrayMode ? 'rgba(15, 23, 42, 0.24)' : 'rgba(15, 23, 42, 0.48)';
+        c.fillStyle = xrayMode ? T.blockedVeilXray : T.blockedVeil;
         c.beginPath();
         c.roundRect(0, 0, w, h, radius);
         c.fill();
@@ -712,17 +783,17 @@
 
       // Hover highlight
       if (!tile.isBlocked && tile.id === this.hoveredTileId && tile.zone !== 'slot') {
-        ctx.strokeStyle = '#facc15';
+        ctx.strokeStyle = this.theme.accent;
         ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.roundRect(x - 1, y - 1, w + 2, h + 2, radius + 1);
         ctx.stroke();
       }
 
-      // AI Hint golden pulsing aura
+      // Hint pulsing aura
       if (tile.id === this.hintTileId && !tile.isBlocked) {
-        const pulse = 0.55 + 0.45 * Math.sin(this.hintPulse);
-        ctx.strokeStyle = `rgba(245, 158, 11, ${pulse})`;
+        ctx.globalAlpha = alpha * (0.55 + 0.45 * Math.sin(this.hintPulse));
+        ctx.strokeStyle = this.theme.hint;
         ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.roundRect(x - 3, y - 3, w + 6, h + 6, radius + 3);
@@ -746,101 +817,9 @@
       ctx.restore();
     }
 
-    drawEndOverlay(ctx) {
-      this.overlayButtons = [];
-      if (this.game.status === 'PLAYING') return;
-
-      const L = this.layout;
-      const won = this.game.status === 'WON';
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
-      ctx.fillRect(0, 0, L.width, L.height);
-
-      const cardW = 360;
-      const cardH = 228;
-      const cx = (L.width - cardW) / 2;
-      const cy = (L.height - cardH) / 2 - 20;
-
-      ctx.fillStyle = this.systemDark ? '#1e242c' : '#ffffff';
-      ctx.strokeStyle = won ? '#22c55e' : '#ef4444';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(cx, cy, cardW, cardH, 18);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = won ? '#16a34a' : '#dc2626';
-      ctx.font = '800 24px system-ui, -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText(won ? '加入羊群！通关成功' : '卡槽已满 · 挑战失败', L.width / 2, cy + 52);
-
-      ctx.fillStyle = this.systemDark ? '#cbd5e1' : '#475569';
-      ctx.font = '500 14px system-ui, -apple-system, "PingFang SC", sans-serif';
-      const sub = won
-        ? this.game.levelId === 'level1'
-          ? '第一关轻松热身完成，准备好迎接第二关了吗？'
-          : `共走 ${this.game.moves} 步，消除 ${this.game.matchesCleared} 组三消！`
-        : `剩余 ${this.game.getRemainingBoardCount()} 张牌 · 可用撤回/移出救场或切换「保底必有解」`;
-      ctx.fillText(sub, L.width / 2, cy + 92);
-
-      // Action buttons inside canvas
-      const buttons = [];
-      if (won && this.game.levelId === 'level1') {
-        buttons.push({
-          label: '挑战第二关（经典随机）',
-          primary: true,
-          onClick: () => this.callbacks.onRequestLevel?.('level2-classic'),
-        });
-        buttons.push({
-          label: '进入第二关（必有解）',
-          primary: false,
-          onClick: () => this.callbacks.onRequestLevel?.('level2-solvable'),
-        });
-      } else {
-        buttons.push({
-          label: '再来一局',
-          primary: true,
-          onClick: () => this.resetLevel(this.game.levelId),
-        });
-        if (!won && this.game.levelId === 'level2-classic') {
-          buttons.push({
-            label: '试玩算法必有解关',
-            primary: false,
-            onClick: () => this.callbacks.onRequestLevel?.('level2-solvable'),
-          });
-        }
-      }
-
-      const btnW = buttons.length === 1 ? 180 : 154;
-      const btnH = 42;
-      const gap = 14;
-      const totalW = btnW * buttons.length + gap * (buttons.length - 1);
-      const startX = (L.width - totalW) / 2;
-      const btnY = cy + 148;
-
-      buttons.forEach((b, i) => {
-        const bx = startX + i * (btnW + gap);
-        ctx.fillStyle = b.primary ? '#2e7d32' : this.systemDark ? '#334155' : '#e2e8f0';
-        ctx.beginPath();
-        ctx.roundRect(bx, btnY, btnW, btnH, 10);
-        ctx.fill();
-
-        ctx.fillStyle = b.primary ? '#ffffff' : this.systemDark ? '#f1f5f9' : '#1e293b';
-        ctx.font = '700 13px system-ui, -apple-system, "PingFang SC", sans-serif';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(b.label, bx + btnW / 2, btnY + btnH / 2);
-
-        this.overlayButtons.push({ x: bx, y: btnY, w: btnW, h: btnH, onClick: b.onClick });
-      });
-
-      ctx.restore();
-    }
-
     render() {
       const ctx = this.ctx;
-      this.drawMeadowBackground(ctx);
-      this.drawSlotTrough(ctx);
+      this.drawBackground(ctx);
 
       const ordered = this.getRenderOrderedTiles();
       for (const tile of ordered) {
@@ -848,6 +827,8 @@
         if (!v) continue;
         this.drawTileCard(ctx, tile, v.x, v.y - v.lift, v.scale, v.alpha, v.wobble);
       }
+
+      this.drawBlindBadges(ctx);
 
       // Dying matched-3 pop cards
       for (const d of this.dyingTiles) {
@@ -869,22 +850,23 @@
         ctx.restore();
       }
 
-      // Floating "+3 消除!" text
-      for (const ft of this.floatingTexts) {
-        const alpha = Math.max(0, 1 - ft.age / ft.duration);
+      // Floating match text
+      if (this.floatingTexts.length) {
+        const fs = this.fontPx(18, 13);
         ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.font = '800 16px system-ui, -apple-system, "PingFang SC", sans-serif';
+        ctx.font = `700 ${fs}px ${CONFIG.CANVAS_FONT}`;
         ctx.textAlign = 'center';
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 4;
-        ctx.strokeText(ft.text, ft.x, ft.y);
-        ctx.fillStyle = '#15803d';
-        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(4, fs * 0.22);
+        ctx.strokeStyle = this.theme.floatStroke;
+        ctx.fillStyle = this.theme.floatText;
+        for (const ft of this.floatingTexts) {
+          ctx.globalAlpha = Math.max(0, 1 - ft.age / ft.duration);
+          ctx.strokeText(ft.text, ft.x, ft.y);
+          ctx.fillText(ft.text, ft.x, ft.y);
+        }
         ctx.restore();
       }
-
-      this.drawEndOverlay(ctx);
     }
 
     startLoop() {

@@ -21,20 +21,31 @@
     return `rgb(${r}, ${g}, ${bl})`;
   }
 
+  const hasDOM = typeof document !== 'undefined';
+
   class HighFpsDinoRunner {
-    constructor(canvas, callbacks = {}) {
+    /**
+     * @param {HTMLCanvasElement} canvas
+     * @param {object} callbacks onStatusChange / onAnnounce / onGamepadChange / onFrame
+     * @param {object} [options]
+     * @param {number} [options.worldWidth]  logical width (decided once at init; 600 on phones)
+     * @param {boolean} [options.darkMode]   page uses the dark theme
+     * @param {'keyboard'|'touch'} [options.inputHint] which on-canvas prompt wording to use
+     */
+    constructor(canvas, callbacks = {}, options = {}) {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.callbacks = callbacks;
       this.sound = new SoundEngine();
 
-      this.world = CONFIG.WORLD;
+      this.world = { ...CONFIG.WORLD, width: options.worldWidth || CONFIG.WORLD.width };
       this.groundYPos = this.world.groundY - CONFIG.TREX_CONFIG.height;
+      this.inputHint = options.inputHint === 'touch' ? 'touch' : 'keyboard';
 
       // Runtime mod/settings state
       this.settings = {
         legacyBugMode: false,
-        fpsCap: 60, // Default locked 60 FPS for steady pacing & low power (unlockable in workbench)
+        fpsCap: 60, // Default phase-locked 60 FPS for steady pacing & low power (developer option can unlock)
         subpixelSmooth: true,
         particlesEnabled: true,
         showHitboxes: false,
@@ -48,12 +59,20 @@
         gravity: CONFIG.TREX_CONFIG.gravity,
       };
 
-      this.systemDarkMode =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      // Page theme (set by main.js via ArcadeUI.onThemeChange). Canvas colours come from
+      // CONFIG.THEME and baked sprite atlases; nothing reads CSS inside render().
+      this.systemDarkMode = Boolean(options.darkMode);
+      this.atlasDay = null;
+      this.atlasNight = null;
+      this.dpr = 0;
+      this.cssScale = 1; // CSS px per logical px, refreshed on resize only
 
       // Game state
       this.status = 'WAITING'; // 'WAITING' | 'PLAYING' | 'PAUSED' | 'CRASHED'
+      this.crashedAt = -Infinity;
+      this.runAssisted = false; // practice run (invincible / slow / custom physics) → no high score
+      this.lastRunAssisted = false;
+      this.lastRunNewRecord = false;
       this.rafId = 0;
       this.lastFrameTs = 0;
       this.lastRenderedTs = 0;
@@ -68,6 +87,11 @@
       this.distanceRan = 0;
       this.runningTimeMs = 0;
       this.currentSpeed = this.settings.baseSpeed;
+      // Phones use a narrower world (shorter look-ahead), so keep a separate record per width
+      this.highScoreKey = this.world.width === CONFIG.WORLD.width
+        ? CONFIG.HIGH_SCORE_STORAGE_KEY
+        : `${CONFIG.HIGH_SCORE_STORAGE_KEY}_w${this.world.width}`;
+      this.resumeCountdownMs = 0; // > 0 while a 3-2-1 resume countdown is running
       this.highestScore = this.loadHighScore();
       this.hiFlashing = false;
       this.hiFlashTimer = 0;
@@ -87,7 +111,8 @@
       this.nightTimerMs = 0;
       this.lastInvertCycle = 0;
       this.moonPhase = 0;
-      this.moonX = this.world.width - 140;
+      // Start left of the scoreboard so the moon never sits behind the HI score
+      this.moonX = Math.round(this.world.width * 0.55);
       this.stars = this.createStars();
 
       // Entities
@@ -160,56 +185,85 @@
     }
 
     seedInitialClouds() {
+      const w = this.world.width;
       this.clouds = [
-        { x: 260, y: 54, gap: randomInt(140, 320) },
-        { x: 640, y: 40, gap: randomInt(140, 320) },
+        { x: Math.round(w * 0.29), y: 54, gap: randomInt(140, 320) },
+        { x: Math.round(w * 0.71), y: 40, gap: randomInt(140, 320) },
       ];
     }
 
+    now() {
+      return performance.now();
+    }
+
     setupCanvasHiDPI() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      this.canvas.width = Math.round(this.world.width * dpr);
-      this.canvas.height = Math.round(this.world.height * dpr);
+      const dpr = Math.min(root.devicePixelRatio || 1, 3);
+      const rect = typeof this.canvas.getBoundingClientRect === 'function'
+        ? this.canvas.getBoundingClientRect()
+        : null;
+      if (rect && rect.width > 0) {
+        this.cssScale = rect.width / this.world.width;
+      }
+
+      const targetW = Math.round(this.world.width * dpr);
+      const targetH = Math.round(this.world.height * dpr);
+      // Mobile address-bar show/hide fires resize repeatedly: skip re-allocating the
+      // backing store (and clearing the canvas) when nothing actually changed (L19).
+      if (dpr === this.dpr && this.canvas.width === targetW && this.canvas.height === targetH) {
+        return;
+      }
+      if (dpr !== this.dpr) {
+        this.atlasDay = null;
+        this.atlasNight = null;
+      }
+      this.dpr = dpr;
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.ctx.imageSmoothingEnabled = false;
+      this.ctx.imageSmoothingEnabled = true;
+    }
+
+    /** Page theme changed (light ↔ dark). Rebakes sprites lazily on the next frame. */
+    setDarkMode(dark) {
+      const v = Boolean(dark);
+      if (v === this.systemDarkMode) return;
+      this.systemDarkMode = v;
+      this.atlasDay = null;
     }
 
     bindSystemEvents() {
+      const releaseInputs = () => {
+        // Key-up events are lost while the window is unfocused / hidden; release held
+        // duck & jump so the runner is not stuck crouching after returning (L7).
+        this.triggerJumpRelease();
+        this.triggerDuckRelease();
+      };
+
       this._onResize = () => this.setupCanvasHiDPI();
-      window.addEventListener('resize', this._onResize);
 
       this._onVisibility = () => {
-        if (document.hidden && this.status === 'PLAYING') {
-          this.setPaused(true);
-        }
+        if (!hasDOM || !document.hidden) return;
+        this.resumeCountdownMs = 0;
+        releaseInputs();
+        if (this.status === 'PLAYING') this.setPaused(true);
       };
-      document.addEventListener('visibilitychange', this._onVisibility);
 
       this._onBlur = () => {
-        if (this.status === 'PLAYING') {
-          this.setPaused(true);
-        }
+        this.resumeCountdownMs = 0;
+        releaseInputs();
+        if (this.status === 'PLAYING') this.setPaused(true);
       };
-      window.addEventListener('blur', this._onBlur);
 
-      // Follow modern-web-guidance dark-mode rule: listen to change events on matchMedia
-      if (typeof window.matchMedia === 'function') {
-        this._darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
-        this._onDarkChange = (e) => {
-          this.systemDarkMode = e.matches;
-        };
-        if (typeof this._darkMedia.addEventListener === 'function') {
-          this._darkMedia.addEventListener('change', this._onDarkChange);
-        } else if (typeof this._darkMedia.addListener === 'function') {
-          this._darkMedia.addListener(this._onDarkChange);
-        }
-      }
+      if (typeof root.addEventListener !== 'function') return;
+      root.addEventListener('resize', this._onResize);
+      root.addEventListener('blur', this._onBlur);
+      if (hasDOM) document.addEventListener('visibilitychange', this._onVisibility);
 
-      window.addEventListener('gamepadconnected', () => {
+      root.addEventListener('gamepadconnected', () => {
         this.gamepadConnected = true;
         this.callbacks.onGamepadChange?.(true);
       });
-      window.addEventListener('gamepaddisconnected', () => {
+      root.addEventListener('gamepaddisconnected', () => {
         this.gamepadConnected = false;
         this.callbacks.onGamepadChange?.(false);
       });
@@ -234,8 +288,29 @@
         : CONFIG.TREX_CONFIG.initialJumpVelocity;
     }
 
+    /** True when the current settings make this a practice run that must not set a high score. */
+    isAssistedConfig() {
+      const s = this.settings;
+      return Boolean(
+        s.godMode ||
+        s.slowMode ||
+        s.legacyBugMode ||
+        Math.abs(s.baseSpeed - CONFIG.NORMAL_MODE.speed) > 1e-6 ||
+        Math.abs(s.maxSpeed - CONFIG.NORMAL_MODE.maxSpeed) > 1e-6 ||
+        Math.abs(s.gravity - CONFIG.TREX_CONFIG.gravity) > 1e-6
+      );
+    }
+
     updateSettings(patch) {
       Object.assign(this.settings, patch);
+      // Top speed can never be below the starting speed (L17)
+      if (!(this.settings.maxSpeed >= this.settings.baseSpeed)) {
+        this.settings.maxSpeed = this.settings.baseSpeed;
+      }
+      // Once a run used practice aids it stays a practice run until the next start (L8)
+      if ((this.status === 'PLAYING' || this.status === 'PAUSED') && this.isAssistedConfig()) {
+        this.runAssisted = true;
+      }
       this.sound.sfxEnabled = this.settings.sfxEnabled;
       this.sound.audioCuesEnabled = this.settings.audioCues;
 
@@ -263,7 +338,7 @@
 
     loadHighScore() {
       try {
-        const val = Number(localStorage.getItem(CONFIG.HIGH_SCORE_STORAGE_KEY));
+        const val = Number(localStorage.getItem(this.highScoreKey));
         return Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
       } catch {
         return 0;
@@ -273,7 +348,7 @@
     saveHighScore(score) {
       this.highestScore = Math.max(0, Math.floor(score));
       try {
-        localStorage.setItem(CONFIG.HIGH_SCORE_STORAGE_KEY, String(this.highestScore));
+        localStorage.setItem(this.highScoreKey, String(this.highestScore));
       } catch {
         // Ignore private browsing quota errors
       }
@@ -295,12 +370,18 @@
         return;
       }
       if (this.status === 'CRASHED') {
-        this.restart();
+        // Players are usually still hammering jump at the moment of impact: give them a
+        // short beat to see the result before a jump press restarts (L6).
+        if (this.canRestartFromJump()) this.restart();
         return;
       }
       if (this.status === 'PLAYING' && !this.trex.jumping && !this.trex.ducking) {
         this.beginJump();
       }
+    }
+
+    canRestartFromJump() {
+      return this.status === 'CRASHED' && this.now() - this.crashedAt >= CONFIG.RESTART_COOLDOWN_MS;
     }
 
     triggerJumpRelease() {
@@ -360,6 +441,7 @@
       }
       this.trex = this.createTrexState();
       this.hiFlashing = false;
+      this.runAssisted = this.isAssistedConfig();
 
       if (this.settings.audioCues) {
         this.sound.startAudioCueBackground();
@@ -377,7 +459,10 @@
     }
 
     setPaused(paused) {
+      this.resumeCountdownMs = 0; // any explicit pause / resume cancels a pending countdown
       if (paused && this.status === 'PLAYING') {
+        this.triggerJumpRelease();
+        this.triggerDuckRelease();
         this.status = 'PAUSED';
         this.sound.stopAll();
         this.callbacks.onStatusChange?.(this.status);
@@ -393,7 +478,14 @@
 
     togglePause() {
       if (this.status === 'PLAYING') this.setPaused(true);
+      else if (this.status === 'PAUSED' && this.resumeCountdownMs > 0) this.resumeCountdownMs = 0;
       else if (this.status === 'PAUSED') this.setPaused(false);
+    }
+
+    /** Resume a paused run after a short 3-2-1 countdown (used when the settings drawer closes). */
+    resumeWithCountdown(ms = CONFIG.RESUME_COUNTDOWN_MS) {
+      if (this.status !== 'PAUSED') return;
+      this.resumeCountdownMs = Math.max(1, ms);
     }
 
     handleCanvasClick(offsetX, offsetY) {
@@ -401,7 +493,15 @@
       const x = (offsetX / rect.width) * this.world.width;
       const y = (offsetY / rect.height) * this.world.height;
 
-      // Chrome's HI double-click reset Easter egg
+      // While running every tap is a jump: the HI area must never swallow it or wipe the
+      // high score (L5). The double-tap reset only works between runs.
+      if (this.status === 'PLAYING') {
+        this.hiFlashing = false;
+        this.triggerJumpPress();
+        return;
+      }
+
+      // Double-tap the HI score (between runs) to reset it
       if (
         this.highestScore > 0 &&
         x >= this.hiBounds.x &&
@@ -575,13 +675,19 @@
         return;
       }
 
+      if (this.status === 'PAUSED' && this.resumeCountdownMs > 0) {
+        this.resumeCountdownMs -= dtMs;
+        if (this.resumeCountdownMs <= 0) this.setPaused(false);
+        return;
+      }
+
       if (this.status !== 'PLAYING') {
         return;
       }
 
       this.runningTimeMs += dtMs;
 
-      // 1. T-Rex Jump Physics (exact midpoint integration vs Chrome legacy round)
+      // 1. Jump physics (exact midpoint integration; legacy mode rounds per frame)
       if (this.trex.jumping) {
         const res = Physics.stepJump(
           {
@@ -700,7 +806,7 @@
         }
       }
 
-      // 6. Audio Cues proximity alert (Chrome's exact log10 speed compensation)
+      // 6. Audio cue proximity alert (log10 speed compensation)
       const firstObstacle = this.obstacles[0];
       if (this.settings.audioCues && hasObstacles && firstObstacle && !firstObstacle.jumpAlerted) {
         const baseThresh = mode.audiocueProximityThreshold;
@@ -752,7 +858,7 @@
         return;
       }
 
-      // 8. Distance & Speed Ramp (THE Chrome 144Hz acceleration bug fix!)
+      // 8. Distance & speed ramp (acceleration scaled by dtFrames: refresh-rate independent)
       this.distanceRan += this.currentSpeed * dtFrames;
       this.currentSpeed = Physics.stepSpeed(
         this.currentSpeed,
@@ -839,28 +945,61 @@
 
     handleGameOver() {
       this.status = 'CRASHED';
+      this.crashedAt = this.now();
       this.sound.stopAll();
       this.sound.playHit();
       const score = this.getScore();
-      if (score > this.highestScore) {
+      this.lastRunAssisted = this.runAssisted;
+      this.lastRunNewRecord = !this.runAssisted && score > this.highestScore && score > 0;
+      // Practice runs (invincible / slow / custom physics) never touch the high score (L8)
+      if (!this.runAssisted && score > this.highestScore) {
         this.saveHighScore(score);
       }
       this.callbacks.onStatusChange?.(this.status);
-      this.callbacks.onAnnounce?.(`游戏结束，得分 ${score}，最高分 ${this.highestScore}`);
+      this.callbacks.onAnnounce?.(
+        this.runAssisted
+          ? `游戏结束，得分 ${score}，练习局不计最高分`
+          : `游戏结束，得分 ${score}，最高分 ${this.highestScore}`
+      );
+    }
+
+    resetHighScore() {
+      this.saveHighScore(0);
+      this.hiFlashing = false;
+    }
+
+    getThemeKeys() {
+      return { day: this.systemDarkMode ? 'dayDark' : 'day', night: 'night' };
+    }
+
+    ensureAtlases() {
+      if (!this.dpr) this.setupCanvasHiDPI();
+      const keys = this.getThemeKeys();
+      if (!this.atlasDay) this.atlasDay = Sprites.createAtlas(CONFIG.THEME[keys.day], this.dpr);
+      if (!this.atlasNight) this.atlasNight = Sprites.createAtlas(CONFIG.THEME[keys.night], this.dpr);
     }
 
     getPalette() {
-      // Combine system dark mode with in-game Night Mode smoothly via nightOpacity
-      const baseBg = this.systemDarkMode ? '#191c22' : '#f7f7f7';
-      const baseInk = this.systemDarkMode ? '#d8dee9' : '#535353';
-      const invBg = this.systemDarkMode ? '#f2f3f5' : '#181a1f';
-      const invInk = this.systemDarkMode ? '#434343' : '#e6e8ec';
-
+      // Day (warm sand, or dark sand in the system dark theme) blends into the deep-blue
+      // night via nightOpacity. No colour inversion in either theme (V20).
+      const keys = this.getThemeKeys();
+      const a = CONFIG.THEME[keys.day];
+      const b = CONFIG.THEME[keys.night];
       const t = this.nightOpacity;
+      if (t <= 0.001) return a;
+      if (t >= 0.999) return b;
+      const mix = (k) => lerpColor(a[k], b[k], t);
       return {
-        bg: lerpColor(baseBg, invBg, t),
-        ink: lerpColor(baseInk, invInk, t),
-        muted: lerpColor(this.systemDarkMode ? '#525b6c' : '#b8bec8', this.systemDarkMode ? '#a5acb8' : '#5f6777', t),
+        ...(t < 0.5 ? a : b),
+        bg: mix('bg'),
+        ground: mix('ground'),
+        ink: mix('ink'),
+        line: mix('line'),
+        muted: mix('muted'),
+        cloud: mix('cloud'),
+        card: mix('card'),
+        cardBorder: mix('cardBorder'),
+        text2: mix('text2'),
       };
     }
 
@@ -868,124 +1007,152 @@
       return this.settings.subpixelSmooth ? val : Math.round(val);
     }
 
+    /** Logical font size so canvas text is never smaller than minCssPx on screen (B3). */
+    fontPx(logicalPx, minCssPx) {
+      const scale = this.cssScale > 0 ? this.cssScale : 1;
+      return Math.max(logicalPx, minCssPx / scale);
+    }
+
+    /** Draw a sprite from the day and/or night atlas, cross-fading during the transition. */
+    drawThemed(ctx, fn) {
+      const t = this.nightOpacity;
+      if (t <= 0.01) {
+        fn(this.atlasDay);
+      } else if (t >= 0.99) {
+        fn(this.atlasNight);
+      } else {
+        const prev = ctx.globalAlpha;
+        ctx.globalAlpha = prev * (1 - t);
+        fn(this.atlasDay);
+        ctx.globalAlpha = prev * t;
+        fn(this.atlasNight);
+        ctx.globalAlpha = prev;
+      }
+    }
+
     render() {
       const ctx = this.ctx;
       const w = this.world.width;
       const h = this.world.height;
+      this.ensureAtlases();
       const palette = this.getPalette();
+      const lineY = this.world.horizonLineY;
 
+      // Sky + sand ground band
       ctx.fillStyle = palette.bg;
       ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = palette.ground;
+      ctx.fillRect(0, lineY + 2, w, h - lineY - 2);
 
       // 1. Night stars & moon
       if (this.nightOpacity > 0.01) {
         ctx.save();
         ctx.globalAlpha = this.nightOpacity * 0.9;
         for (const s of this.stars) {
-          Sprites.drawStar(ctx, this.snap(s.x), s.y, s.variant, palette.muted);
+          Sprites.drawStar(ctx, this.snap(s.x), s.y, s.variant, palette.star);
         }
-        Sprites.drawMoon(ctx, this.moonPhase, this.snap(this.moonX), 26, palette.ink, palette.bg);
+        Sprites.drawMoon(ctx, this.moonPhase, this.snap(this.moonX), 26, palette.moon, palette.bg);
         ctx.restore();
       }
 
       // 2. Clouds
       for (const c of this.clouds) {
-        Sprites.drawCloud(ctx, this.snap(c.x), c.y, palette.muted);
+        const cx = this.snap(c.x);
+        this.drawThemed(ctx, (atlas) => Sprites.drawCloud(ctx, atlas, cx, c.y));
       }
 
-      // 3. Horizon ground line + procedural bumps
-      ctx.fillStyle = palette.ink;
-      ctx.fillRect(0, this.world.horizonLineY, w, 2);
+      // 3. Horizon line + soft dune ridges and pebbles
+      ctx.fillStyle = palette.line;
+      ctx.fillRect(0, lineY, w, 2);
       for (const seg of this.horizonSegments) {
         for (const b of seg.bumps) {
           const bx = this.snap(seg.x + b.offset);
           if (bx < -24 || bx > w + 24) continue;
           if (b.kind === 'ridge') {
-            ctx.fillStyle = palette.bg;
-            ctx.fillRect(bx, this.world.horizonLineY, b.w, 2);
-            ctx.fillStyle = palette.ink;
-            ctx.fillRect(bx, this.world.horizonLineY - b.h, b.w, 2);
-            ctx.fillRect(bx, this.world.horizonLineY - b.h, 2, b.h + 2);
-            ctx.fillRect(bx + b.w - 2, this.world.horizonLineY - b.h, 2, b.h + 2);
+            ctx.fillStyle = palette.line;
+            ctx.beginPath();
+            ctx.roundRect(bx, lineY - b.h + 1, b.w + 6, b.h + 1, [b.h, b.h, 0, 0]);
+            ctx.fill();
           } else {
             ctx.fillStyle = palette.muted;
-            ctx.fillRect(bx, this.world.horizonLineY + b.yOff, b.w, 2);
+            ctx.beginPath();
+            ctx.roundRect(bx, lineY + b.yOff, b.w, 3, 1.5);
+            ctx.fill();
           }
         }
       }
 
       // 4. Particles
-      if (this.settings.particlesEnabled) {
+      if (this.settings.particlesEnabled && this.particles.length) {
+        ctx.save();
+        ctx.fillStyle = palette.line;
         for (const p of this.particles) {
-          const alpha = Math.max(0, 1 - p.lifeMs / p.maxLifeMs) * 0.55;
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.fillStyle = palette.ink;
+          ctx.globalAlpha = Math.max(0, 1 - p.lifeMs / p.maxLifeMs) * 0.5;
           ctx.fillRect(this.snap(p.x), this.snap(p.y), p.size, p.size);
-          ctx.restore();
         }
+        ctx.restore();
       }
 
       // 5. Obstacles
       for (const ob of this.obstacles) {
         const ox = this.snap(ob.xPos);
         const oy = this.snap(ob.yPos);
-        if (ob.type === 'pterodactyl') {
-          Sprites.drawPterodactyl(ctx, ob.animFrame, ox, oy, palette.ink, palette.bg);
+        if (ob.type === 'flyer') {
+          this.drawThemed(ctx, (atlas) => Sprites.drawFlyer(ctx, atlas, ob.animFrame, ox, oy));
         } else {
-          Sprites.drawCactus(ctx, ob.type, ob.size, ox, oy, palette.ink, palette.bg);
+          this.drawThemed(ctx, (atlas) => Sprites.drawRocks(ctx, atlas, ob.type, ob.size, ox, oy));
         }
       }
 
-      // 6. T-Rex
-      let trexPose = 'IDLE';
+      // 6. Runner
+      let pose = 'IDLE';
       if (this.status === 'CRASHED') {
-        trexPose = 'CRASHED';
+        pose = 'CRASHED';
       } else if (this.status === 'WAITING') {
-        trexPose = this.trex.blinking ? 'BLINK' : 'IDLE';
+        pose = this.trex.blinking ? 'BLINK' : 'IDLE';
       } else if (this.trex.jumping) {
-        trexPose = 'IDLE';
+        pose = 'IDLE';
       } else if (this.trex.ducking) {
-        trexPose = this.trex.animFrame === 0 ? 'DUCK1' : 'DUCK2';
+        pose = this.trex.animFrame === 0 ? 'DUCK1' : 'DUCK2';
       } else {
-        trexPose = this.trex.animFrame === 0 ? 'RUN1' : 'RUN2';
+        pose = this.trex.animFrame === 0 ? 'RUN1' : 'RUN2';
       }
 
       ctx.save();
       if (this.settings.godMode && this.status === 'PLAYING') {
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = 0.6;
       }
-      Sprites.drawTrex(
-        ctx,
-        trexPose,
-        this.snap(this.trex.xPos),
-        this.snap(this.trex.yPos),
-        palette.ink,
-        palette.bg
-      );
+      const tx = this.snap(this.trex.xPos);
+      const ty = this.snap(this.trex.yPos);
+      this.drawThemed(ctx, (atlas) => Sprites.drawRunner(ctx, atlas, pose, tx, ty));
       ctx.restore();
 
-      // 7. Two-phase Hitbox Debugger overlay (B key)
+      // 7. Collision box overlay (developer option, B key)
       if (this.settings.showHitboxes) {
         this.renderHitboxDebug(ctx);
       }
 
-      // 8. DistanceMeter & HI score
+      // 8. Score & HI
       this.renderScoreboard(ctx, palette);
 
       // 9. Overlays (WAITING / PAUSED / CRASHED)
+      const touch = this.inputHint === 'touch';
       if (this.status === 'CRASHED') {
         this.renderGameOverOverlay(ctx, palette);
+      } else if (this.status === 'PAUSED' && this.resumeCountdownMs > 0) {
+        const step = CONFIG.RESUME_COUNTDOWN_MS / 3;
+        const n = Math.min(3, Math.max(1, Math.ceil(this.resumeCountdownMs / step)));
+        this.renderCenteredBanner(ctx, `${n}`, palette);
       } else if (this.status === 'PAUSED') {
-        this.renderCenteredBanner(ctx, 'PAUSED · 按 P 或 空格继续', palette);
+        this.renderCenteredBanner(ctx, touch ? '已暂停 · 轻触继续' : '已暂停 · 按空格继续', palette);
       } else if (this.status === 'WAITING') {
-        this.renderCenteredBanner(ctx, 'PRESS SPACE / ↑ TO RUN', palette, 94);
+        this.renderCenteredBanner(ctx, touch ? '轻触画面开始' : '按空格或 ↑ 开始', palette, 94);
       }
     }
 
     renderHitboxDebug(ctx) {
       ctx.save();
-      // Always render T-Rex boxes even when no obstacles yet
+      // Always render runner boxes even when no obstacles yet
       const tRexW = this.trex.ducking ? CONFIG.TREX_CONFIG.widthDuck : CONFIG.TREX_CONFIG.width;
       const tRexOuter = {
         x: this.trex.xPos + 1,
@@ -1050,14 +1217,41 @@
       const digits = Math.max(CONFIG.DISTANCE_CONFIG.minDigits, String(score).length);
       const scoreText = String(score).padStart(digits, '0');
       const hiText = `HI ${String(this.highestScore).padStart(digits, '0')}`;
+      const fs = this.fontPx(18, 14);
 
       ctx.save();
-      ctx.font = '700 18px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.font = `700 ${fs}px ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace`;
       ctx.textBaseline = 'top';
       ctx.textAlign = 'right';
 
-      const rightX = this.world.width - 18;
-      const topY = 14;
+      const rightX = this.world.width - 16;
+      const topY = 12;
+      const scoreWidth = ctx.measureText(scoreText).width;
+      const gap = fs;
+      const hiWidth = this.highestScore > 0 ? ctx.measureText(hiText).width : 0;
+      let leftEdge = rightX - scoreWidth - (hiWidth ? gap + hiWidth : 0);
+
+      // Practice-run tag
+      const showPractice = this.runAssisted && (this.status === 'PLAYING' || this.status === 'PAUSED');
+      let tagFs = 0;
+      let tagW = 0;
+      if (showPractice) {
+        tagFs = this.fontPx(12, 12);
+        ctx.font = `600 ${tagFs}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+        tagW = ctx.measureText('练习局').width;
+        leftEdge -= tagW + gap;
+        ctx.font = `700 ${fs}px ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace`;
+      }
+
+      // Soft backing so the moon / clouds never collide with the digits at night
+      if (this.nightOpacity > 0.01) {
+        ctx.globalAlpha = 0.85 * this.nightOpacity;
+        ctx.fillStyle = palette.bg;
+        ctx.beginPath();
+        ctx.roundRect(leftEdge - 8, topY - 5, rightX - leftEdge + 16, fs + 10, 8);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
 
       const hideScore =
         this.achievementActive &&
@@ -1068,49 +1262,114 @@
       }
 
       if (this.highestScore > 0) {
-        const scoreWidth = ctx.measureText(scoreText).width;
-        const hiRightX = rightX - scoreWidth - 18;
-        const hiWidth = ctx.measureText(hiText).width;
+        const hiRightX = rightX - scoreWidth - gap;
         this.hiBounds = {
           x: hiRightX - hiWidth - 6,
-          y: topY - 4,
+          y: topY - 6,
           width: hiWidth + 12,
-          height: 26,
+          height: fs + 12,
         };
-
         const hideHi = this.hiFlashing && this.hiFlashCount % 2 === 1;
         if (!hideHi) {
-          ctx.globalAlpha = 0.72;
+          ctx.globalAlpha = 0.7;
           ctx.fillStyle = palette.ink;
           ctx.fillText(hiText, hiRightX, topY);
+          ctx.globalAlpha = 1;
         }
+      } else {
+        this.hiBounds = { x: 0, y: 0, width: 0, height: 0 };
+      }
+
+      if (showPractice) {
+        ctx.font = `600 ${tagFs}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = palette.player;
+        ctx.fillText('练习局', leftEdge, topY + (fs - tagFs) / 2);
       }
       ctx.restore();
     }
 
+    /** B4-style result card drawn on the canvas: rounded 16, title, one line, hint. */
     renderGameOverOverlay(ctx, palette) {
+      const score = this.getScore();
+      const touch = this.inputHint === 'touch';
+      const titleFs = this.fontPx(22, 18);
+      const textFs = this.fontPx(14, 13);
+      const sans = 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+      const title = '撞上啦';
+      const line = this.lastRunAssisted
+        ? `本局 ${score} 分 · 练习局不计最高分`
+        : this.lastRunNewRecord
+          ? `本局 ${score} 分 · 新纪录！`
+          : `本局 ${score} 分 · 最高 ${this.highestScore}`;
+      const ready = this.canRestartFromJump();
+      const hint = touch ? '轻触再来一局' : '按空格再来一局';
+
       ctx.save();
-      ctx.fillStyle = palette.ink;
-      ctx.font = '800 22px ui-monospace, SFMono-Regular, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('G A M E   O V E R', this.world.width / 2, 76);
+      ctx.font = `700 ${titleFs}px ${sans}`;
+      const titleW = ctx.measureText(title).width;
+      ctx.font = `400 ${textFs}px ${sans}`;
+      const lineW = ctx.measureText(line).width;
+      const hintW = ctx.measureText(hint).width;
 
-      Sprites.drawRestartIcon(ctx, this.world.width / 2, 122, palette.ink, palette.bg);
+      const pad = this.fontPx(20, 14);
+      const gap = textFs * 0.6;
+      const cardW = Math.min(this.world.width - 24, Math.max(titleW, lineW, hintW) + pad * 2);
+      const cardH = pad * 2 + titleFs + gap + textFs + gap + textFs;
+      const cx = this.world.width / 2;
+      const top = Math.max(8, (this.world.horizonLineY - cardH) / 2);
+
+      ctx.fillStyle = palette.card;
+      ctx.strokeStyle = palette.cardBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(cx - cardW / 2, top, cardW, cardH, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      let y = top + pad + titleFs / 2;
+      ctx.fillStyle = palette.ink;
+      ctx.font = `700 ${titleFs}px ${sans}`;
+      ctx.fillText(title, cx, y);
+
+      y += titleFs / 2 + gap + textFs / 2;
+      ctx.fillStyle = palette.text2;
+      ctx.font = `400 ${textFs}px ${sans}`;
+      ctx.fillText(line, cx, y);
+
+      y += textFs + gap;
+      ctx.fillStyle = palette.player;
+      ctx.font = `600 ${textFs}px ${sans}`;
+      ctx.globalAlpha = ready ? 1 : 0.35;
+      ctx.fillText(hint, cx, y);
       ctx.restore();
     }
 
     renderCenteredBanner(ctx, text, palette, y = 104) {
+      const fs = this.fontPx(15, 13);
       ctx.save();
-      ctx.fillStyle = palette.muted;
-      ctx.font = '700 14px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.font = `600 ${fs}px system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, this.world.width / 2, y);
+      const tw = ctx.measureText(text).width;
+      const bw = tw + fs * 1.6;
+      const bh = fs * 2.1;
+      const cx = this.world.width / 2;
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = palette.card;
+      ctx.beginPath();
+      ctx.roundRect(cx - bw / 2, y - bh / 2, bw, bh, bh / 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = palette.ink;
+      ctx.fillText(text, cx, y);
       ctx.restore();
     }
 
     startLoop() {
+      if (typeof root.requestAnimationFrame !== 'function') return; // node tests: no loop
       this.lastFrameTs = performance.now();
       this.lastRenderedTs = this.lastFrameTs;
       this.nextFrameDueTs = 0;
@@ -1166,4 +1425,7 @@
   }
 
   ns.HighFpsDinoRunner = HighFpsDinoRunner;
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = HighFpsDinoRunner;
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

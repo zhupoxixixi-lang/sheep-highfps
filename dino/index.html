@@ -4,202 +4,223 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>Dino 144Hz+ · 原生满帧高刷魔改版</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="沙丘快跑">
+  <title>沙丘快跑</title>
+  <script>try{var t=localStorage.getItem('arcade.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;if(localStorage.getItem('arcade.devmode')==='1')document.documentElement.dataset.devmode='on'}catch(e){}</script>
+  <link rel="stylesheet" href="../shared/ui.css">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
-  <main class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <a class="hub-back-link" href="../index.html" aria-label="返回 240Hz 游戏厅">← 大厅</a>
-        <span class="brand-badge" aria-hidden="true">DINO</span>
-        <div>
-          <h1>Chrome 小恐龙 · 原生满帧魔改版</h1>
-          <p class="subtitle">纯 Delta-Time 物理引擎 · 修复原版 144Hz 加速度耦合与像素截断抖动</p>
-        </div>
-      </div>
-
-      <div class="telemetry-strip" aria-live="off">
-        <div class="metric">
-          <span class="metric-label">实时帧率</span>
-          <strong id="hud-fps" class="metric-value">-- FPS</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">帧耗时</span>
-          <strong id="hud-ft" class="metric-value">-- ms</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">当前速度</span>
-          <strong id="hud-speed" class="metric-value">6.00</strong>
-        </div>
-        <div class="metric">
-          <span class="metric-label">物理模式</span>
-          <strong id="hud-mode" class="metric-value accent">真高刷</strong>
-        </div>
-        <canvas id="sparkline" class="sparkline" width="112" height="32" aria-label="帧耗时曲线"></canvas>
+<body data-game="dino">
+  <main class="ui-shell dino-shell">
+    <header class="ui-topbar">
+      <a class="ui-btn ui-btn--ghost ui-topbar__back" href="../index.html">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        <span class="ui-topbar__back-text">大厅</span>
+      </a>
+      <h1 class="ui-topbar__title">沙丘快跑</h1>
+      <div class="ui-topbar__actions">
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-sound" aria-pressed="true" aria-label="音效">
+          <svg class="ui-icon icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>
+          <svg class="ui-icon icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-pause" aria-pressed="false" aria-label="暂停">
+          <svg class="ui-icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>
+          <svg class="ui-icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg>
+        </button>
+        <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" id="btn-settings" aria-label="设置">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
       </div>
     </header>
 
-    <section class="stage-card" id="stage-card">
-      <div class="stage-header">
-        <span id="status-pill" class="status-pill">按 空格 / ↑ 开始跳跃 · ↓ 空中急坠或低头跑</span>
-        <div class="stage-actions">
-          <button type="button" id="btn-hitbox" class="chip-btn" aria-pressed="false" title="快捷键 B">
-            碰撞盒 (B)
-          </button>
-          <button type="button" id="btn-god" class="chip-btn" aria-pressed="false" title="快捷键 G">
-            无敌练习 (G)
-          </button>
-          <button type="button" id="btn-pause" class="chip-btn" aria-pressed="false" title="快捷键 P">
-            暂停 (P)
-          </button>
-        </div>
+    <section
+      id="game-container"
+      class="ui-stage dino-stage"
+      role="application"
+      tabindex="0"
+      aria-label="沙丘快跑游戏画面。按空格或上方向键跳跃，下方向键下蹲"
+    >
+      <div class="ui-telemetry ui-telemetry--left" aria-hidden="true">
+        <span class="ui-telemetry__item" id="hud-fps">-- FPS</span>
+        <span class="ui-telemetry__item" id="hud-ft">-- ms</span>
+        <span class="ui-telemetry__item" id="hud-speed">6.00</span>
+        <span class="ui-telemetry__item" id="hud-mode">修复版</span>
+        <canvas id="sparkline" width="112" height="28"></canvas>
       </div>
-
-      <div
-        id="game-container"
-        class="game-container"
-        role="application"
-        tabindex="0"
-        aria-label="高帧率恐龙跑酷游戏画布，按空格或上方向键跳跃，下方向键下蹲"
-      >
-        <canvas id="game-canvas" class="game-canvas" width="900" height="220"></canvas>
-        <span id="a11y-live" class="sr-only" aria-live="assertive"></span>
-      </div>
-
-      <div class="stage-footer">
-        <div class="key-hints">
-          <span><kbd>Space</kbd> / <kbd>↑</kbd> 可变高跳跃</span>
-          <span><kbd>↓</kbd> 急坠 / 下蹲</span>
-          <span><kbd>R</kbd> / <kbd>Enter</kbd> 重开</span>
-          <span>双击画布右上角 <code>HI</code> 清零最高分</span>
-          <span id="gamepad-status" class="gamepad-pill" hidden>手柄已连接</span>
-        </div>
-        <div class="touch-bar" aria-label="触控按键">
-          <button type="button" id="touch-duck" class="touch-btn">↓ 下蹲 / 急坠</button>
-          <button type="button" id="touch-jump" class="touch-btn primary">↑ 跳跃 / 开始</button>
-        </div>
-      </div>
+      <canvas id="game-canvas" class="dino-canvas" width="900" height="220"></canvas>
+      <span id="a11y-live" class="ui-visually-hidden" aria-live="assertive"></span>
     </section>
 
-    <details class="workbench" id="workbench" open>
-      <summary class="workbench-summary">
-        <span class="workbench-title">逆向实验台 &amp; 魔改参数面板</span>
-        <span class="summary-hint">可切换原版 Bug 对比、模拟锁帧、调整物理与无障碍提示音</span>
-      </summary>
+    <p class="ui-hint dino-rotate-hint">横屏体验更佳</p>
 
-      <div class="workbench-grid">
-        <fieldset class="panel">
-          <legend>帧率与物理内核</legend>
+    <p class="ui-hint ui-kbd-only dino-keys">
+      <kbd class="ui-kbd">空格</kbd> / <kbd class="ui-kbd">↑</kbd> 跳跃（按久跳得高）
+      · <kbd class="ui-kbd">↓</kbd> 下蹲 / 快速落地
+      · <kbd class="ui-kbd">P</kbd> 暂停
+      · <kbd class="ui-kbd">R</kbd> 重开
+    </p>
 
-          <label class="field-row" for="opt-physics-mode">
-            <span>物理积分模式</span>
-            <select id="opt-physics-mode">
-              <option value="true-dt" selected>原生满帧（修复全部高刷 Bug）</option>
-              <option value="chrome-legacy">Chrome 原版缺陷模拟（加速度耦合 + floor 截断）</option>
-            </select>
-          </label>
+    <div class="dino-touchbar ui-touch-only" aria-label="触控按键">
+      <button type="button" id="touch-duck" class="ui-btn dino-touch-btn">下蹲</button>
+      <button type="button" id="touch-jump" class="ui-btn ui-btn--primary dino-touch-btn dino-touch-btn--jump">跳跃</button>
+    </div>
 
-          <label class="field-row" for="opt-fps-cap">
-            <span>帧率上限（默认锁 60 稳帧省电）</span>
-            <select id="opt-fps-cap">
-              <option value="60" selected>锁定 60 FPS（稳帧省电·默认）</option>
-              <option value="120">解锁 120 FPS</option>
-              <option value="144">解锁 144 FPS</option>
-              <option value="0">无限制（跟随显示器原生高刷）</option>
-              <option value="30">模拟 30 FPS（老 Flash 手感）</option>
-            </select>
-          </label>
-
-          <label class="check-row" for="opt-subpixel">
-            <input type="checkbox" id="opt-subpixel" class="visually-hidden-fallback" checked>
-            <span>启用亚像素平滑位移（关闭则按整数像素对齐）</span>
-          </label>
-
-          <label class="check-row" for="opt-particles">
-            <input type="checkbox" id="opt-particles" class="visually-hidden-fallback" checked>
-            <span>高刷尘土粒子特效（奔跑与落地反馈）</span>
-          </label>
-        </fieldset>
-
-        <fieldset class="panel">
-          <legend>手感调校与魔改</legend>
-
-          <label class="slider-row" for="opt-base-speed">
-            <div class="slider-head">
-              <span>初始速度（原版 6.0）</span>
-              <output id="val-base-speed" for="opt-base-speed">6.0</output>
-            </div>
-            <input type="range" id="opt-base-speed" min="3" max="12" step="0.5" value="6">
-          </label>
-
-          <label class="slider-row" for="opt-max-speed">
-            <div class="slider-head">
-              <span>最高速度（原版 13.0）</span>
-              <output id="val-max-speed" for="opt-max-speed">13.0</output>
-            </div>
-            <input type="range" id="opt-max-speed" min="9" max="24" step="0.5" value="13">
-          </label>
-
-          <label class="slider-row" for="opt-gravity">
-            <div class="slider-head">
-              <span>重力加速度（原版 0.60）</span>
-              <output id="val-gravity" for="opt-gravity">0.60</output>
-            </div>
-            <input type="range" id="opt-gravity" min="0.25" max="1.10" step="0.05" value="0.60">
-          </label>
-
-          <div class="btn-row">
-            <button type="button" id="btn-preset-normal" class="mini-btn">还原 Chrome 原版数值</button>
-            <button type="button" id="btn-preset-turbo" class="mini-btn">极速狂飙预设</button>
-          </div>
-        </fieldset>
-
-        <fieldset class="panel">
-          <legend>Chrome 隐藏功能与显示</legend>
-
-          <label class="check-row" for="opt-hitboxes">
-            <input type="checkbox" id="opt-hitboxes" class="visually-hidden-fallback">
-            <span>显示双阶段碰撞盒（虚线粗筛 + 红/绿精准子盒）</span>
-          </label>
-
-          <label class="check-row" for="opt-slow-mode">
-            <input type="checkbox" id="opt-slow-mode" class="visually-hidden-fallback">
-            <span>慢速模式（复刻 Chrome 隐藏 Slow Mode）</span>
-          </label>
-
-          <label class="check-row" for="opt-audio-cues">
-            <input type="checkbox" id="opt-audio-cues" class="visually-hidden-fallback">
-            <span>听声辨障（双三角波脚步节拍 + 对数提前量跳起提示音）</span>
-          </label>
-
-          <label class="check-row" for="opt-sfx">
-            <input type="checkbox" id="opt-sfx" class="visually-hidden-fallback" checked>
-            <span>启用复古 8-bit 合成音效</span>
-          </label>
-
-          <label class="field-row" for="opt-theme">
-            <span>昼夜主题模式</span>
-            <select id="opt-theme">
-              <option value="auto" selected>自动昼夜循环（每 700 分反转 12 秒）</option>
-              <option value="day">锁定白天</option>
-              <option value="night">锁定夜晚（含月相与星空）</option>
-            </select>
-          </label>
-        </fieldset>
-      </div>
-
-      <section class="diff-note" aria-label="修复清单">
-        <h2>相对 Chrome 158 原版（REA 逆向观测）的关键修复</h2>
-        <ul>
-          <li><strong>修复加速度帧率耦合：</strong>原版 <code>currentSpeed += acceleration</code> 按帧累加，144Hz 加速快 2.4 倍；现改为按 60Hz 基准乘 <code>dtFrames</code>。</li>
-          <li><strong>修复高刷 <code>Math.floor</code> 掉速抖动：</strong>原版每帧对位移取整，144Hz 下 <code>floor(6 × 0.417) = 2</code> 丢弃 ~20% 速度；现全程浮点积分 + 梯形中点跳跃积分，30/60/144/240Hz 跳高与路程误差 &lt; 0.1%。</li>
-          <li><strong>修复昼夜渐变耦合与切屏瞬移：</strong>月亮淡入淡出乘 <code>dtFrames</code>，且单帧 <code>dt</code> 限幅 50ms + 失焦自动暂停。</li>
-        </ul>
-      </section>
-    </details>
+    <p class="dino-meta"><span id="gamepad-status" class="ui-badge" hidden>手柄已连接</span></p>
   </main>
 
+  <dialog class="ui-drawer" id="settings" aria-labelledby="settings-title">
+    <header class="ui-drawer__header">
+      <h2 class="ui-drawer__title" id="settings-title">设置</h2>
+      <button class="ui-btn ui-btn--ghost ui-btn--icon" type="button" data-ui-close aria-label="关闭">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="ui-drawer__body">
+      <section class="ui-group">
+        <h3 class="ui-group__title">游戏</h3>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">音效</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-sfx" checked>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">外观</span></span>
+          <select class="ui-select" id="opt-appearance">
+            <option value="auto" selected>跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">昼夜</span></span>
+          <select class="ui-select" id="opt-theme">
+            <option value="auto" selected>自动切换</option>
+            <option value="day">总是白天</option>
+            <option value="night">总是夜晚</option>
+          </select>
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">听声提示</span>
+            <span class="ui-field__hint">脚步节拍，障碍临近时提示</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-audio-cues">
+        </label>
+        <div class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">最高分</span>
+            <span class="ui-field__hint" id="hiscore-label">0</span>
+          </span>
+          <button type="button" class="ui-btn" id="btn-reset-hi">清除</button>
+        </div>
+      </section>
+
+      <section class="ui-group">
+        <h3 class="ui-group__title">练习（不计最高分）</h3>
+        <label class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">无敌</span>
+            <span class="ui-field__hint ui-kbd-only">快捷键 G</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-god">
+        </label>
+        <label class="ui-field">
+          <span class="ui-field__text"><span class="ui-field__label">慢速</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-slow-mode">
+        </label>
+        <label class="ui-field ui-field--stack">
+          <span class="ui-field__text dino-field-row">
+            <span class="ui-field__label">初始速度</span>
+            <output class="ui-field__value" id="val-base-speed" for="opt-base-speed">6.0</output>
+          </span>
+          <input class="ui-range" type="range" id="opt-base-speed" min="3" max="12" step="0.5" value="6">
+        </label>
+        <label class="ui-field ui-field--stack">
+          <span class="ui-field__text dino-field-row">
+            <span class="ui-field__label">最高速度</span>
+            <output class="ui-field__value" id="val-max-speed" for="opt-max-speed">13.0</output>
+          </span>
+          <input class="ui-range" type="range" id="opt-max-speed" min="6" max="24" step="0.5" value="13">
+        </label>
+        <label class="ui-field ui-field--stack">
+          <span class="ui-field__text dino-field-row">
+            <span class="ui-field__label">重力</span>
+            <output class="ui-field__value" id="val-gravity" for="opt-gravity">0.60</output>
+          </span>
+          <input class="ui-range" type="range" id="opt-gravity" min="0.25" max="1.10" step="0.05" value="0.60">
+        </label>
+        <div class="dino-btn-row">
+          <button type="button" id="btn-preset-normal" class="ui-btn">恢复默认</button>
+          <button type="button" id="btn-preset-turbo" class="ui-btn">极速挑战</button>
+        </div>
+      </section>
+
+      <section class="ui-group">
+        <h3 class="ui-group__title">开发者</h3>
+        <label class="ui-field">
+          <span class="ui-field__text">
+            <span class="ui-field__label">开发者模式</span>
+            <span class="ui-field__hint">显示帧率等调试信息</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-devmode">
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">帧率上限</span></span>
+          <select class="ui-select" id="opt-fps-cap">
+            <option value="60" selected>60（默认）</option>
+            <option value="120">120</option>
+            <option value="144">144</option>
+            <option value="0">不限</option>
+            <option value="30">30</option>
+          </select>
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text">
+            <span class="ui-field__label">物理模式</span>
+            <span class="ui-field__hint">旧版缺陷局不计最高分</span>
+          </span>
+          <select class="ui-select" id="opt-physics-mode">
+            <option value="true-dt" selected>修复版</option>
+            <option value="chrome-legacy">旧版缺陷对比</option>
+          </select>
+        </label>
+        <div class="ui-field ui-dev-only dino-compare" id="legacy-compare" hidden>
+          <span class="ui-field__text">
+            <span class="ui-field__label">需解锁帧率</span>
+            <span class="ui-field__hint">60 帧下看不出加速度差异</span>
+          </span>
+          <button type="button" class="ui-btn" id="btn-compare">对比模式</button>
+        </div>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text">
+            <span class="ui-field__label">碰撞盒</span>
+            <span class="ui-field__hint ui-kbd-only">快捷键 B</span>
+          </span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-hitboxes">
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">亚像素平滑</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-subpixel" checked>
+        </label>
+        <label class="ui-field ui-dev-only">
+          <span class="ui-field__text"><span class="ui-field__label">尘土粒子</span></span>
+          <input class="ui-switch" type="checkbox" role="switch" id="opt-particles" checked>
+        </label>
+        <details class="ui-dev-only">
+          <summary>技术说明</summary>
+          <div class="ui-prose">
+            <p>默认以相位锁定的 60 FPS 渲染；物理按 Delta-Time 积分，30/60/144/240Hz 下跳跃高度与路程误差小于 0.1%，单帧 dt 限幅 50 ms，失焦自动暂停。</p>
+            <p>“旧版缺陷对比”还原两个常见的高刷问题：速度按帧累加（144Hz 下加速约快 2.4 倍），以及每帧位移向下取整（144Hz 下约损失 20% 水平速度）。在 60 FPS 上限下二者几乎没有差别，请用“对比模式”解锁帧率观察。</p>
+            <p>碰撞分两阶段：先用外接框粗筛，再逐个比较贴合轮廓的子碰撞盒。</p>
+          </div>
+        </details>
+      </section>
+    </div>
+  </dialog>
+
+  <script type="module" src="../shared/ui.js"></script>
   <script defer src="src/config.js"></script>
   <script defer src="src/physics.js"></script>
   <script defer src="src/sprites.js"></script>

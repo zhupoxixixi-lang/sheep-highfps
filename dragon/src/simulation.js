@@ -90,6 +90,8 @@
 
       this.status = 'PLAYING'; // PLAYING | WON | LOST
       this.endlessAfterWin = false;
+      this.practiceRun = false; // 用过直跳形态的局：不弹胜利结算
+      this.openingGuardUsed = false; // 开局护身（R1）：前 openingGuardSec 秒内第一次被天敌碰到只弹开
       this.elapsedSec = 0;
       this.score = 0;
       this.eatenCount = 0;
@@ -195,12 +197,27 @@
       this.events.push({ type, ...payload });
     }
 
+    /**
+     * 进化所需“同阶数量”（含玩家自己）。随等级递增，各模式可调：
+     * need(L) = base + floor((L - 1) / every) * step
+     */
+    getEvolveNeed(level = this.player.level) {
+      const rule = this.modeConfig.evolveNeed || { base: 2, step: 1, every: 3 };
+      return rule.base + Math.floor((clamp(level, 1, CONFIG.MAX_LEVEL) - 1) / rule.every) * rule.step;
+    }
+
+    /** 低阶随从合成上一阶随从所需数量（各模式可调，默认 3） */
+    getMergeCount() {
+      return this.modeConfig.mergeCount || CONFIG.PHYSICS.MERGE_COUNT;
+    }
+
     getEvolutionProgress() {
       if (this.player.level >= CONFIG.MAX_LEVEL) return 1;
       const lv = this.player.level;
+      const need = this.getEvolveNeed(lv);
       const sameBuddies = this.buddies[lv] || 0;
       const prevBuddies = lv > 1 ? this.buddies[lv - 1] || 0 : 0;
-      const subFrac = (sameBuddies + prevBuddies / 3) / 3;
+      const subFrac = clamp((sameBuddies + prevBuddies / this.getMergeCount()) / Math.max(1, need - 1), 0, 0.999);
       return clamp((lv - 1 + subFrac) / (CONFIG.MAX_LEVEL - 1), 0, 1);
     }
 
@@ -211,9 +228,10 @@
       return {
         level: lv,
         sameCount: 1 + same,
-        needed: CONFIG.PHYSICS.MERGE_COUNT,
+        needed: this.getEvolveNeed(lv),
         prevLevel: lv > 1 ? lv - 1 : 0,
         prevCount: prev,
+        mergeCount: this.getMergeCount(),
       };
     }
 
@@ -251,9 +269,11 @@
           tierName: nextTier.name,
         });
       }
-      if (lv >= CONFIG.MAX_LEVEL && this.status === 'PLAYING') {
-        this.status = 'WON';
-        this.emitEvent('win', { x: this.player.x, y: this.player.y });
+      // 直跳是调试/练习功能：本局标记为练习局，不触发胜利结算；从胜利画面跳回低阶时恢复游戏
+      this.practiceRun = true;
+      this.endlessAfterWin = true;
+      if (this.status === 'WON') {
+        this.status = 'PLAYING';
       }
       this.rebalancePondAroundLevel();
     }
@@ -268,7 +288,9 @@
     ingestPrey(preyLevel, worldX, worldY) {
       const p = this.player;
       const lv = p.level;
-      const effectiveTier = clamp(preyLevel, Math.max(1, lv - 2), lv);
+      // 只有 L-2..L 阶的猎物计入随从；更低阶的只加分（不再被“上调”为 L-2 阶随从）
+      const countsAsBuddy = preyLevel >= Math.max(1, lv - 2) && preyLevel <= lv;
+      const effectiveTier = preyLevel;
 
       this.eatenCount += 1;
       this.comboCount = this.comboTimer > 0 ? this.comboCount + 1 : 1;
@@ -283,7 +305,7 @@
         combo: this.comboCount,
       });
 
-      if (lv >= CONFIG.MAX_LEVEL) {
+      if (lv >= CONFIG.MAX_LEVEL || !countsAsBuddy) {
         return { evolved: false, cascaded: false };
       }
 
@@ -292,9 +314,10 @@
       let cascaded = false;
       let evolved = false;
 
+      const mergeCount = this.getMergeCount();
       for (let k = Math.max(1, lv - 2); k < lv; k++) {
-        while ((this.buddies[k] || 0) >= CONFIG.PHYSICS.MERGE_COUNT) {
-          this.buddies[k] -= CONFIG.PHYSICS.MERGE_COUNT;
+        while ((this.buddies[k] || 0) >= mergeCount) {
+          this.buddies[k] -= mergeCount;
           this.buddies[k + 1] = (this.buddies[k + 1] || 0) + 1;
           cascaded = true;
           this.emitEvent('cascade', {
@@ -306,8 +329,8 @@
         }
       }
 
-      while (p.level < CONFIG.MAX_LEVEL && (this.buddies[p.level] || 0) >= CONFIG.PHYSICS.MERGE_COUNT - 1) {
-        this.buddies[p.level] -= CONFIG.PHYSICS.MERGE_COUNT - 1;
+      while (p.level < CONFIG.MAX_LEVEL && (this.buddies[p.level] || 0) >= this.getEvolveNeed(p.level) - 1) {
+        this.buddies[p.level] -= this.getEvolveNeed(p.level) - 1;
         const oldSize = Math.round(this.targetWorldSize);
         p.level += 1;
         const nextTier = getTier(p.level);
@@ -383,6 +406,14 @@
         return { outcome: 'shielded' };
       }
 
+      if (this.isOpeningGuardActive()) {
+        this.openingGuardUsed = true;
+        p.invulnTimer = CONFIG.PHYSICS.INVULN_SEC;
+        p.hitFlash = 0.6;
+        this.emitEvent('shieldBreak', { x: p.x, y: p.y, opening: true });
+        return { outcome: 'guarded' };
+      }
+
       if (this.noDowngrade) {
         p.invulnTimer = CONFIG.PHYSICS.INVULN_SEC;
         p.hitFlash = 0.6;
@@ -411,6 +442,8 @@
           for (let k = p.level + 1; k <= CONFIG.MAX_LEVEL; k++) {
             this.buddies[k] = 0;
           }
+          // 降级后新等级的同阶进度清零：避免 HUD 显示已满却不进化、吃一只立刻回升
+          this.buddies[p.level] = 0;
           p.invulnTimer = CONFIG.PHYSICS.INVULN_SEC;
           p.hitFlash = 1.0;
           this.comboCount = 0;
@@ -434,10 +467,15 @@
       return { outcome: 'lost' };
     }
 
+    /** 开局护身是否仍有效（只在开局 openingGuardSec 秒内、且还没用掉时） */
+    isOpeningGuardActive() {
+      return !this.openingGuardUsed && this.elapsedSec < (this.modeConfig.openingGuardSec || 0);
+    }
+
     useDash() {
       if (this.status !== 'PLAYING') return false;
       const p = this.player;
-      if (p.dashTimer > 0.15) return false;
+      if (p.dashTimer > 0 || p.dashCooldown > 0) return false;
       if (!this.unlimitedSkills && this.skills.dash <= 0) return false;
       if (!this.unlimitedSkills) this.skills.dash -= 1;
       p.dashTimer = CONFIG.PHYSICS.DASH_DURATION;
@@ -534,7 +572,9 @@
       const total = this.entities.length;
 
       if (isFair) {
-        if (sameLevelCount < 4) return pLv;
+        const floor = this.modeConfig.sameTierFloor || [2, 1];
+        const sameFloor = pLv >= 6 ? floor[1] : floor[0];
+        if (sameLevelCount < sameFloor) return pLv;
         if (total > 0 && edibleCount / total < 0.56) {
           return this.rng() < 0.6 ? pLv : Math.max(1, pLv - 1);
         }
@@ -604,7 +644,9 @@
           heading = toPlayerAngle + (this.rng() < 0.5 ? 1 : -1) * (0.75 + this.rng() * 0.85);
         }
       } else if (!isPredator && !options.initial) {
-        heading = toPlayerAngle + (this.rng() - 0.5) * 1.6;
+        // 猎物大致朝玩家方向游入视野的程度由模式决定（preyHoming 0..1），新手更“喂食”，经典完全随机
+        const homing = clamp(this.modeConfig.preyHoming ?? 0, 0, 1);
+        if (this.rng() < homing) heading = toPlayerAngle + (this.rng() - 0.5) * 1.6;
       }
 
       const baseSpeed = tier.speed * (isPredator ? 0.54 : 0.46) * this.modeConfig.enemySpeedScale;
@@ -730,15 +772,15 @@
       const nx = fx / mag;
       const ny = fy / mag;
 
-      let reason = '平稳巡游寻找同阶生物';
+      let reason = '四处游动，寻找同阶生物';
       if (threatCount > 0 && closestThreatDist < p.radius + 170) {
-        reason = `检测到 ${threatCount} 只高阶天敌逼近，优先沿安全向量规避`;
+        reason = `附近有 ${threatCount} 只天敌，先躲开`;
       } else if (bestPrey) {
         const tInfo = getTier(bestPrey.level);
         reason =
           bestPrey.level === p.level
-            ? `锁定同阶【${tInfo.name}】，吞噬直接推进三合一进化`
-            : `锁定低阶【${tInfo.name}】，积累随从级联合成`;
+            ? `去吃同阶的${tInfo.name}，离进化更近一步`
+            : `去吃较小的${tInfo.name}，攒随从`;
       }
 
       const rec = {
@@ -846,7 +888,7 @@
         const rec = this.recommendDirection();
         desiredVx = rec.x * maxSpeed;
         desiredVy = rec.y * maxSpeed;
-        if (rec.threatCount > 0 && rec.closestThreatDist < p.radius + 95 && p.dashTimer <= 0) {
+        if (rec.threatCount > 0 && rec.closestThreatDist < p.radius + 95) {
           this.useDash();
         }
       } else if (this.input.useDir) {
@@ -896,6 +938,11 @@
       this.updatePlayerTrail();
 
       const magnetActive = p.magnetTimer > 0;
+      const chase = clamp(this.modeConfig.predatorChase || 0, 0, 1);
+      const chaseRange = 200 + p.radius * 3;
+      // 开局宽限（R1）：前 chaseGraceSec 秒、或还是没吃过东西的 Lv.1 时，天敌不追
+      const chaseGrace = this.elapsedSec < (this.modeConfig.chaseGraceSec ?? 8) || p.level < (this.modeConfig.chaseMinLevel ?? 1) || (p.level === 1 && this.eatenCount === 0);
+      const canChase = chase > 0 && !chaseGrace && p.invulnTimer <= 0 && p.shieldTimer <= 0;
       const despawnRadius = Math.max(1050, Math.hypot(vis.halfW, vis.halfH) * 2.25);
 
       for (let i = this.entities.length - 1; i >= 0; i--) {
@@ -916,8 +963,20 @@
         if (e.y < -padLim) e.angle = dampAngle(e.angle, Math.PI * 0.5, 4.5, clampedDt);
         else if (e.y > padLim) e.angle = dampAngle(e.angle, -Math.PI * 0.5, 4.5, clampedDt);
 
-        let evx = Math.cos(e.angle) * e.speed;
-        let evy = Math.sin(e.angle) * e.speed;
+        // 天敌追击（L2/R1）：转向速率与强度成正比（chase × 20 rad/s，0.03 → 0.6/s），
+        // 只有进入追击圈才转向并略微加速；开局宽限、护盾或无敌期间不追
+        let chaseBoost = 1;
+        if (canChase && e.level > p.level) {
+          const cdx = p.x - e.x;
+          const cdy = p.y - e.y;
+          const cd = Math.hypot(cdx, cdy);
+          if (cd < chaseRange + e.radius * 2) {
+            e.angle = dampAngle(e.angle, Math.atan2(cdy, cdx), chase * 20, clampedDt);
+            chaseBoost = 1 + chase * 0.32;
+          }
+        }
+        let evx = Math.cos(e.angle) * e.speed * chaseBoost;
+        let evy = Math.sin(e.angle) * e.speed * chaseBoost;
 
         if (magnetActive && e.level <= p.level) {
           const dx = p.x - e.x;
@@ -976,7 +1035,8 @@
         for (let b = 0; b < burst; b++) {
           this.spawnEntity();
         }
-        this.spawnTimer = 0.2;
+        // 补充速度（L2）：越大越慢，决定吞噬节奏上限
+        this.spawnTimer = this.modeConfig.respawnInterval ?? 0.2;
       }
 
       if (options.computeAi && !options.autoPlay) {
@@ -1031,6 +1091,9 @@
         unlimitedSkills: this.unlimitedSkills,
         noDowngrade: this.noDowngrade,
         dashActive: this.player.dashTimer > 0,
+        dashCooldown: this.player.dashCooldown,
+        practiceRun: this.practiceRun,
+        openingGuard: this.isOpeningGuardActive(),
         shieldActive: this.player.shieldTimer > 0,
         magnetActive: this.player.magnetTimer > 0,
         elapsedSec: this.elapsedSec,

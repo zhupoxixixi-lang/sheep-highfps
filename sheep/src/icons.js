@@ -4,498 +4,409 @@
   const ns = (root.SheepHighFPS = root.SheepHighFPS || {});
 
   /**
-   * 16 crisp, original, hand-crafted pastoral vector icons rendered onto
-   * offscreen HiDPI canvases for zero-overhead 240Hz tile rendering.
+   * 16 种原创牧场图标：圆角几何 + 平涂（每个不超过 4 色）+ 统一 2.2 单位深色描边。
+   * 设计目标：在 27px 左右的小牌上也能靠「色相 + 轮廓」一眼区分（V14）。
+   * 每个图标只在首次使用时画进 48×48 的离屏画布并缓存，渲染时只做一次 drawImage。
    */
+  const LINE = 2.2;
+
+  function begin(ctx, fill, stroke) {
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = LINE;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+  }
+
+  function fillStroke(ctx) {
+    ctx.fill();
+    ctx.stroke();
+  }
+
   const ICON_PAINTERS = {
+    // 白色绒团 + 深灰脸：中性色，唯一的“云朵”轮廓
     sheep(ctx) {
-      // Fluffy white wool cloud body
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.4;
+      begin(ctx, '#ffffff', '#343a40');
       const puffs = [
-        [24, 15, 9], [16, 20, 8.5], [32, 20, 8.5],
-        [17, 29, 8.5], [31, 29, 8.5], [24, 33, 9],
+        [24, 12, 8], [14, 18, 8], [34, 18, 8], [12, 29, 8],
+        [36, 29, 8], [18, 37, 7.5], [30, 37, 7.5], [24, 25, 12],
       ];
-      ctx.beginPath();
       for (const [cx, cy, r] of puffs) {
         ctx.moveTo(cx + r, cy);
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
       }
-      ctx.fill();
-      ctx.stroke();
-
-      // Cute dark face & ears
-      ctx.fillStyle = '#334155';
+      fillStroke(ctx);
+      // 内部再填一次白色，盖掉圆与圆之间的描边
       ctx.beginPath();
-      ctx.ellipse(15, 22, 4.5, 2.6, -0.4, 0, Math.PI * 2);
-      ctx.ellipse(33, 22, 4.5, 2.6, 0.4, 0, Math.PI * 2);
+      for (const [cx, cy, r] of puffs) {
+        ctx.moveTo(cx + r - 1.4, cy);
+        ctx.arc(cx, cy, r - 1.4, 0, Math.PI * 2);
+      }
       ctx.fill();
 
+      ctx.fillStyle = '#343a40';
       ctx.beginPath();
-      ctx.ellipse(24, 25, 7.5, 8.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(24, 27, 7, 8.5, 0, 0, Math.PI * 2);
+      ctx.moveTo(14, 22);
+      ctx.ellipse(13.5, 22.5, 4.5, 2.4, -0.35, 0, Math.PI * 2);
+      ctx.moveTo(39, 22);
+      ctx.ellipse(34.5, 22.5, 4.5, 2.4, 0.35, 0, Math.PI * 2);
       ctx.fill();
 
-      // Wool tuft on forehead
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(21.5, 17.5, 3.6, 0, Math.PI * 2);
-      ctx.arc(26.5, 17.5, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Bright eyes & blush
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(21.2, 24.5, 1.8, 0, Math.PI * 2);
-      ctx.arc(26.8, 24.5, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#fda4af';
-      ctx.beginPath();
-      ctx.arc(19.2, 27.6, 1.5, 0, Math.PI * 2);
-      ctx.arc(28.8, 27.6, 1.5, 0, Math.PI * 2);
+      ctx.arc(21.3, 25.5, 1.9, 0, Math.PI * 2);
+      ctx.arc(26.7, 25.5, 1.9, 0, Math.PI * 2);
       ctx.fill();
     },
 
+    // 深绿三叶草片：细长尖叶轮廓
     grass(ctx) {
-      // Lush meadow grass blades
-      ctx.strokeStyle = '#1b5e20';
-      ctx.lineWidth = 2.2;
-      ctx.lineJoin = 'round';
+      begin(ctx, '#40c057', '#1f6e2c');
       const blades = [
-        ['#66bb6a', 14, 38, 10, 17, 19, 27],
-        ['#43a047', 21, 38, 24, 10, 27, 38],
-        ['#81c784', 34, 38, 39, 17, 29, 28],
+        [11, 40, 8, 13, 22, 40],
+        [17, 40, 24, 6, 31, 40],
+        [26, 40, 40, 13, 37, 40],
       ];
-      for (const [fill, x0, y0, tx, ty, x1, y1] of blades) {
-        ctx.fillStyle = fill;
+      for (const [x0, y0, tx, ty, x1, y1] of blades) {
         ctx.beginPath();
         ctx.moveTo(x0, y0);
-        ctx.quadraticCurveTo((x0 + tx) / 2, ty + 6, tx, ty);
-        ctx.quadraticCurveTo((x1 + tx) / 2, ty + 8, x1, y1);
+        ctx.quadraticCurveTo(x0 + (tx - x0) * 0.2, ty + 12, tx, ty);
+        ctx.quadraticCurveTo(x1 - (x1 - tx) * 0.2, ty + 12, x1, y1);
         ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        fillStroke(ctx);
       }
-      ctx.fillStyle = '#2e7d32';
+      ctx.fillStyle = '#2b8a3e';
       ctx.beginPath();
-      ctx.ellipse(24, 38, 13, 3.5, 0, 0, Math.PI * 2);
+      ctx.roundRect(9, 38, 30, 5, 2.5);
       ctx.fill();
+      ctx.stroke();
     },
 
+    // 橙色斜向锥形 + 绿叶
     carrot(ctx) {
-      // Leafy green top
-      ctx.fillStyle = '#4caf50';
-      ctx.strokeStyle = '#1b5e20';
+      begin(ctx, '#69db7c', '#2b7a3b');
+      ctx.ellipse(31, 12, 3.8, 7.5, 0.45, 0, Math.PI * 2);
+      fillStroke(ctx);
+      ctx.beginPath();
+      ctx.ellipse(37, 17, 3.8, 7.5, 1.15, 0, Math.PI * 2);
+      fillStroke(ctx);
+
+      begin(ctx, '#ff922b', '#a84a0a');
+      ctx.moveTo(22, 15);
+      ctx.quadraticCurveTo(35, 13, 34, 25);
+      ctx.lineTo(13, 41);
+      ctx.quadraticCurveTo(7, 42, 8, 36);
+      ctx.closePath();
+      fillStroke(ctx);
+
+      ctx.strokeStyle = '#d9480f';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(29, 13, 4, 7, 0.5, 0, Math.PI * 2);
-      ctx.ellipse(35, 16, 4, 7, 1.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Orange tapered body
-      ctx.fillStyle = '#fb923c';
-      ctx.strokeStyle = '#9a3412';
-      ctx.lineWidth = 2.3;
-      ctx.beginPath();
-      ctx.moveTo(23, 16);
-      ctx.quadraticCurveTo(32, 16, 32, 24);
-      ctx.lineTo(14, 39);
-      ctx.quadraticCurveTo(10, 39, 11, 35);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Carrot ridges
-      ctx.strokeStyle = '#c2410c';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(22, 22); ctx.lineTo(26, 26);
-      ctx.moveTo(18, 28); ctx.lineTo(21, 31);
+      ctx.moveTo(21, 22); ctx.lineTo(25.5, 26);
+      ctx.moveTo(16, 29); ctx.lineTo(19.5, 32);
       ctx.stroke();
     },
 
+    // 明黄竖椭圆玉米棒 + 底部绿叶
     corn(ctx) {
-      // Golden cob
-      ctx.fillStyle = '#facc15';
-      ctx.strokeStyle = '#854d0e';
-      ctx.lineWidth = 2.2;
+      begin(ctx, '#fcc419', '#8f6d00');
+      ctx.ellipse(24, 20, 9, 14, 0, 0, Math.PI * 2);
+      fillStroke(ctx);
+
+      ctx.fillStyle = '#e8a600';
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 3; col++) {
+          ctx.beginPath();
+          ctx.arc(19.5 + col * 4.5, 11 + row * 5.5, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      begin(ctx, '#69db7c', '#2b8a3e');
+      ctx.moveTo(24, 43);
+      ctx.quadraticCurveTo(9, 38, 9, 21);
+      ctx.quadraticCurveTo(18, 27, 24, 36);
+      ctx.quadraticCurveTo(30, 27, 39, 21);
+      ctx.quadraticCurveTo(39, 38, 24, 43);
+      ctx.closePath();
+      fillStroke(ctx);
+    },
+
+    // 黄绿色圆形菜球（花边轮廓），与深绿尖叶的青草区分
+    cabbage(ctx) {
+      begin(ctx, '#a9e34b', '#5c8a12');
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        const a = (Math.PI * 2 * i) / n;
+        const cx = 24 + Math.cos(a) * 10.5;
+        const cy = 25 + Math.sin(a) * 10.5;
+        ctx.moveTo(cx + 7, cy);
+        ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+      }
+      fillStroke(ctx);
       ctx.beginPath();
-      ctx.ellipse(24, 21, 8.5, 13, 0, 0, Math.PI * 2);
+      ctx.arc(24, 25, 13, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
 
-      // Kernel grid lines
-      ctx.strokeStyle = '#ca8a04';
-      ctx.lineWidth = 1.4;
+      begin(ctx, '#e9fac8', '#5c8a12');
+      ctx.arc(24, 25, 8, 0, Math.PI * 2);
+      fillStroke(ctx);
       ctx.beginPath();
-      ctx.moveTo(20, 10); ctx.lineTo(20, 31);
-      ctx.moveTo(28, 10); ctx.lineTo(28, 31);
-      ctx.moveTo(16, 17); ctx.lineTo(32, 17);
-      ctx.moveTo(16, 23); ctx.lineTo(32, 23);
+      ctx.moveTo(24, 19);
+      ctx.lineTo(24, 31);
       ctx.stroke();
+    },
 
-      // Green husks
-      ctx.fillStyle = '#4ade80';
-      ctx.strokeStyle = '#166534';
-      ctx.lineWidth = 2.2;
+    // 白色奶瓶 + 大块蓝色标签
+    milk(ctx) {
+      begin(ctx, '#ffffff', '#1864ab');
+      ctx.moveTo(18.5, 11);
+      ctx.lineTo(29.5, 11);
+      ctx.lineTo(29.5, 16);
+      ctx.quadraticCurveTo(35, 20, 35, 26);
+      ctx.lineTo(35, 38);
+      ctx.quadraticCurveTo(35, 42, 31, 42);
+      ctx.lineTo(17, 42);
+      ctx.quadraticCurveTo(13, 42, 13, 38);
+      ctx.lineTo(13, 26);
+      ctx.quadraticCurveTo(13, 20, 18.5, 16);
+      ctx.closePath();
+      fillStroke(ctx);
+
+      ctx.fillStyle = '#339af0';
+      ctx.fillRect(14.1, 25, 19.8, 10);
+      ctx.fillStyle = '#1c7ed6';
       ctx.beginPath();
-      ctx.moveTo(24, 39);
-      ctx.quadraticCurveTo(10, 34, 11, 18);
-      ctx.quadraticCurveTo(19, 25, 24, 34);
-      ctx.quadraticCurveTo(29, 25, 37, 18);
-      ctx.quadraticCurveTo(38, 34, 24, 39);
+      ctx.roundRect(17, 6.5, 14, 6, 2.5);
       ctx.fill();
       ctx.stroke();
     },
 
-    cabbage(ctx) {
-      // Outer ruffled leaves
-      ctx.fillStyle = '#4ade80';
-      ctx.strokeStyle = '#14532d';
-      ctx.lineWidth = 2.2;
-      const leaves = [[24, 15, 10], [14, 24, 9.5], [34, 24, 9.5], [24, 32, 10]];
+    // 红色宽口铃铛 + 金色铃舌
+    bell(ctx) {
+      begin(ctx, '#ffd43b', '#a51d1d');
+      ctx.arc(24, 9.5, 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      begin(ctx, '#fa5252', '#a51d1d');
+      ctx.moveTo(14, 33);
+      ctx.quadraticCurveTo(13, 13, 24, 13);
+      ctx.quadraticCurveTo(35, 13, 34, 33);
+      ctx.lineTo(39, 37);
+      ctx.lineTo(9, 37);
+      ctx.closePath();
+      fillStroke(ctx);
+
+      begin(ctx, '#ffd43b', '#a51d1d');
+      ctx.arc(24, 40, 3.6, 0, Math.PI * 2);
+      fillStroke(ctx);
+
+      ctx.strokeStyle = '#ffc9c9';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      for (const [x, y, r] of leaves) {
-        ctx.moveTo(x + r, y);
-        ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.moveTo(19.5, 19);
+      ctx.quadraticCurveTo(17.5, 24, 17.5, 30);
+      ctx.stroke();
+    },
+
+    // 粉色毛线球 + 线头
+    yarn(ctx) {
+      begin(ctx, '#f06595', '#a61e4d');
+      ctx.moveTo(34, 35);
+      ctx.quadraticCurveTo(43, 38, 41, 29);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(23, 24, 14, 0, Math.PI * 2);
+      fillStroke(ctx);
+
+      ctx.strokeStyle = '#c2255c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(17, 18, 11, -0.2, 1.5);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(29, 30, 11, 2.9, 4.7);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(11, 27);
+      ctx.quadraticCurveTo(23, 18, 36, 21);
+      ctx.stroke();
+    },
+
+    // 钢灰色三齿草叉 + 短木柄（中性灰）
+    fork(ctx) {
+      begin(ctx, '#b07a43', '#5a3a17');
+      ctx.roundRect(21.5, 26, 5, 17, 2.5);
+      fillStroke(ctx);
+
+      begin(ctx, '#adb5bd', '#343a40');
+      ctx.roundRect(12, 22, 24, 6, 3);
+      fillStroke(ctx);
+      for (const x of [12, 21.5, 31]) {
+        ctx.beginPath();
+        ctx.roundRect(x, 5, 5, 20, 2.5);
+        fillStroke(ctx);
       }
-      ctx.fill();
-      ctx.stroke();
+    },
 
-      // Inner crisp light-green heart
-      ctx.fillStyle = '#bbf7d0';
+    // 交叉刀刃 + 蓝色双环把手
+    scissors(ctx) {
+      begin(ctx, '#e9ecef', '#495057');
+      ctx.moveTo(15, 6);
+      ctx.lineTo(19, 6);
+      ctx.lineTo(30, 30);
+      ctx.lineTo(26, 31);
+      ctx.closePath();
+      fillStroke(ctx);
       ctx.beginPath();
-      ctx.arc(24, 24, 9.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(33, 6);
+      ctx.lineTo(29, 6);
+      ctx.lineTo(18, 30);
+      ctx.lineTo(22, 31);
+      ctx.closePath();
+      fillStroke(ctx);
+
+      ctx.strokeStyle = '#3b5bdb';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.arc(15.5, 36, 5.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(32.5, 36, 5.6, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Leaf veins
-      ctx.strokeStyle = '#16a34a';
+      ctx.fillStyle = '#343a40';
+      ctx.beginPath();
+      ctx.arc(24, 21, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    },
+
+    // 橙色火焰 + 黄色火芯 + 交叉木柴
+    fire(ctx) {
+      ctx.strokeStyle = '#6b3f17';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(11, 41); ctx.lineTo(37, 35);
+      ctx.moveTo(11, 35); ctx.lineTo(37, 41);
+      ctx.stroke();
+
+      begin(ctx, '#ff922b', '#c2410c');
+      ctx.moveTo(24, 5);
+      ctx.quadraticCurveTo(39, 18, 35, 31);
+      ctx.quadraticCurveTo(24, 38, 13, 31);
+      ctx.quadraticCurveTo(9, 18, 24, 5);
+      ctx.closePath();
+      fillStroke(ctx);
+
+      ctx.fillStyle = '#ffe066';
+      ctx.beginPath();
+      ctx.moveTo(24, 16);
+      ctx.quadraticCurveTo(31, 24, 29, 31);
+      ctx.quadraticCurveTo(24, 35, 19, 31);
+      ctx.quadraticCurveTo(17, 24, 24, 16);
+      ctx.fill();
+    },
+
+    // 深棕树桩 + 浅色年轮截面
+    stump(ctx) {
+      begin(ctx, '#a0672f', '#5a3511');
+      ctx.moveTo(12, 19);
+      ctx.lineTo(36, 19);
+      ctx.lineTo(38, 38);
+      ctx.lineTo(43, 42);
+      ctx.lineTo(5, 42);
+      ctx.lineTo(10, 38);
+      ctx.closePath();
+      fillStroke(ctx);
+
+      begin(ctx, '#f3d29b', '#5a3511');
+      ctx.ellipse(24, 19, 12, 6, 0, 0, Math.PI * 2);
+      fillStroke(ctx);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#b97c3c';
+      ctx.beginPath();
+      ctx.ellipse(24, 19, 6.5, 3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    },
+
+    // 米色方形草捆 + 两道深棕捆绳（方形轮廓，与玉米的竖椭圆区分）
+    hay(ctx) {
+      begin(ctx, '#ecd08c', '#8a6a2a');
+      ctx.roundRect(7, 13, 34, 24, 5);
+      fillStroke(ctx);
+
+      ctx.strokeStyle = '#c9a75c';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(10, 20); ctx.lineTo(16, 20);
+      ctx.moveTo(10, 30); ctx.lineTo(16, 30);
+      ctx.moveTo(21, 25); ctx.lineTo(27, 25);
+      ctx.moveTo(32, 20); ctx.lineTo(38, 20);
+      ctx.moveTo(32, 30); ctx.lineTo(38, 30);
+      ctx.stroke();
+
+      ctx.fillStyle = '#7a4a1f';
+      ctx.fillRect(17, 13.5, 3.6, 23);
+      ctx.fillRect(27.4, 13.5, 3.6, 23);
+    },
+
+    // 青色梯形水桶 + 提手
+    bucket(ctx) {
+      ctx.strokeStyle = '#343a40';
+      ctx.lineWidth = LINE;
+      ctx.beginPath();
+      ctx.arc(24, 17, 11, Math.PI, 0);
+      ctx.stroke();
+
+      begin(ctx, '#3bc9db', '#0b7285');
+      ctx.moveTo(10, 17);
+      ctx.lineTo(38, 17);
+      ctx.lineTo(33, 41);
+      ctx.lineTo(15, 41);
+      ctx.closePath();
+      fillStroke(ctx);
+
+      begin(ctx, '#c5f6fa', '#0b7285');
+      ctx.ellipse(24, 17, 14, 4, 0, 0, Math.PI * 2);
+      fillStroke(ctx);
+    },
+
+    // 紫色连指手套 + 浅紫袖口
+    glove(ctx) {
+      begin(ctx, '#845ef7', '#4527a0');
+      ctx.ellipse(35, 24, 5.5, 4, -0.5, 0, Math.PI * 2);
+      fillStroke(ctx);
+      ctx.beginPath();
+      ctx.roundRect(12, 7, 22, 28, 11);
+      fillStroke(ctx);
+
+      begin(ctx, '#e5dbff', '#4527a0');
+      ctx.roundRect(11, 32, 24, 9, 3.5);
+      fillStroke(ctx);
+    },
+
+    // 青绿刷背 + 米色刷毛
+    brush(ctx) {
+      begin(ctx, '#20c997', '#087f5b');
+      ctx.roundRect(7, 9, 34, 14, 7);
+      fillStroke(ctx);
+
+      begin(ctx, '#fff3bf', '#087f5b');
+      ctx.roundRect(10, 23, 28, 17, 3);
+      fillStroke(ctx);
+
+      ctx.strokeStyle = '#e0b84a';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(24, 24, 5, 0.4, Math.PI * 1.4);
-      ctx.stroke();
-    },
-
-    milk(ctx) {
-      // Classic glass milk bottle
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#0369a1';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(19, 10);
-      ctx.lineTo(29, 10);
-      ctx.lineTo(29, 16);
-      ctx.quadraticCurveTo(34, 20, 34, 26);
-      ctx.lineTo(34, 37);
-      ctx.quadraticCurveTo(34, 40, 30, 40);
-      ctx.lineTo(18, 40);
-      ctx.quadraticCurveTo(14, 40, 14, 37);
-      ctx.lineTo(14, 26);
-      ctx.quadraticCurveTo(14, 20, 19, 16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Blue band & cap
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(15.2, 24, 17.6, 8);
-      ctx.fillStyle = '#0284c7';
-      ctx.beginPath();
-      ctx.roundRect(17.5, 7.5, 13, 4.5, 2);
-      ctx.fill();
-    },
-
-    bell(ctx) {
-      // Golden pasture cowbell
-      ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 2.3;
-      ctx.beginPath();
-      ctx.arc(24, 12, 4, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(15, 34);
-      ctx.quadraticCurveTo(15, 15, 24, 15);
-      ctx.quadraticCurveTo(33, 15, 33, 34);
-      ctx.lineTo(37, 36);
-      ctx.lineTo(11, 36);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Clapper
-      ctx.fillStyle = '#b45309';
-      ctx.beginPath();
-      ctx.arc(24, 38.5, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Shine
-      ctx.strokeStyle = '#fef3c7';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(20, 20);
-      ctx.quadraticCurveTo(18, 25, 18, 30);
-      ctx.stroke();
-    },
-
-    yarn(ctx) {
-      // Pink ball of yarn with loose thread
-      ctx.strokeStyle = '#9d174d';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(34, 34);
-      ctx.quadraticCurveTo(42, 36, 40, 29);
-      ctx.stroke();
-
-      ctx.fillStyle = '#f472b6';
-      ctx.beginPath();
-      ctx.arc(24, 24, 13.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Crisscross yarn strands
-      ctx.strokeStyle = '#be185d';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(19, 19, 10, -0.3, 1.4);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(29, 29, 10, 2.8, 4.6);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(13, 27);
-      ctx.quadraticCurveTo(24, 19, 36, 22);
-      ctx.stroke();
-    },
-
-    fork(ctx) {
-      // Wooden hay pitchfork
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(24, 40);
-      ctx.lineTo(24, 22);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(14, 10);
-      ctx.lineTo(14, 21);
-      ctx.quadraticCurveTo(14, 25, 24, 25);
-      ctx.quadraticCurveTo(34, 25, 34, 21);
-      ctx.lineTo(34, 10);
-      ctx.moveTo(24, 9);
-      ctx.lineTo(24, 25);
-      ctx.stroke();
-    },
-
-    scissors(ctx) {
-      // Wool shears / scissors
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 3.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(16, 10); ctx.lineTo(30, 31);
-      ctx.moveTo(32, 10); ctx.lineTo(18, 31);
-      ctx.stroke();
-
-      // Handles
-      ctx.strokeStyle = '#4f46e5';
-      ctx.lineWidth = 3;
-      ctx.fillStyle = '#e0e7ff';
-      ctx.beginPath();
-      ctx.arc(16, 35, 5.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(32, 35, 5.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Pivot bolt
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.arc(24, 22, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-    },
-
-    fire(ctx) {
-      // Campfire logs
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 4.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(12, 38); ctx.lineTo(36, 33);
-      ctx.moveTo(12, 33); ctx.lineTo(36, 38);
-      ctx.stroke();
-
-      // Outer crimson flame
-      ctx.fillStyle = '#ef4444';
-      ctx.strokeStyle = '#991b1b';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(24, 8);
-      ctx.quadraticCurveTo(37, 19, 34, 31);
-      ctx.quadraticCurveTo(24, 36, 14, 31);
-      ctx.quadraticCurveTo(11, 19, 24, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      // Inner warm yellow core
-      ctx.fillStyle = '#fde047';
-      ctx.beginPath();
-      ctx.moveTo(24, 17);
-      ctx.quadraticCurveTo(30, 24, 28, 31);
-      ctx.quadraticCurveTo(24, 34, 20, 31);
-      ctx.quadraticCurveTo(18, 24, 24, 17);
-      ctx.fill();
-    },
-
-    stump(ctx) {
-      // Tree stump with growth rings
-      ctx.fillStyle = '#92400e';
-      ctx.strokeStyle = '#451a03';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(14, 18);
-      ctx.lineTo(34, 18);
-      ctx.lineTo(37, 38);
-      ctx.quadraticCurveTo(24, 41, 11, 38);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Cut top face
-      ctx.fillStyle = '#fde68a';
-      ctx.beginPath();
-      ctx.ellipse(24, 18, 10.5, 5.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = '#b45309';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.ellipse(24, 18, 5.5, 2.6, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Tiny sprout
-      ctx.fillStyle = '#4ade80';
-      ctx.beginPath();
-      ctx.ellipse(38, 29, 4, 2.5, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-    },
-
-    hay(ctx) {
-      // Golden round hay bale
-      ctx.fillStyle = '#eab308';
-      ctx.strokeStyle = '#854d0e';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(10, 14, 28, 22, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Twine straps
-      ctx.strokeStyle = '#dc2626';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(18, 14); ctx.lineTo(18, 36);
-      ctx.moveTo(30, 14); ctx.lineTo(30, 36);
-      ctx.stroke();
-
-      // Straw texture lines
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(13, 20); ctx.lineTo(25, 20);
-      ctx.moveTo(21, 26); ctx.lineTo(35, 26);
-      ctx.moveTo(13, 31); ctx.lineTo(27, 31);
-      ctx.stroke();
-    },
-
-    bucket(ctx) {
-      // Blue farm water bucket
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(24, 17, 10, Math.PI, 0);
-      ctx.stroke();
-
-      ctx.fillStyle = '#22d3ee';
-      ctx.strokeStyle = '#155e75';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(12, 17);
-      ctx.lineTo(36, 17);
-      ctx.lineTo(32, 38);
-      ctx.lineTo(16, 38);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Water rim
-      ctx.fillStyle = '#cffafe';
-      ctx.beginPath();
-      ctx.ellipse(24, 17, 12, 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    },
-
-    glove(ctx) {
-      // Cozy purple pasture mitten
-      ctx.fillStyle = '#a78bfa';
-      ctx.strokeStyle = '#4c1d95';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(14, 11, 18, 22, 9);
-      ctx.fill();
-      ctx.stroke();
-
-      // Thumb
-      ctx.beginPath();
-      ctx.ellipse(34, 24, 5.2, 3.6, -0.35, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Fluffy cuff
-      ctx.fillStyle = '#ede9fe';
-      ctx.beginPath();
-      ctx.roundRect(13, 31, 20, 7, 3);
-      ctx.fill();
-      ctx.stroke();
-    },
-
-    brush(ctx) {
-      // Wooden grooming brush
-      ctx.fillStyle = '#d97706';
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(10, 12, 28, 12, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Bristles
-      ctx.fillStyle = '#fef3c7';
-      ctx.beginPath();
-      ctx.roundRect(12, 24, 24, 13, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = '#b45309';
-      ctx.lineWidth = 1.6;
-      for (let x = 16; x <= 32; x += 4) {
-        ctx.beginPath();
-        ctx.moveTo(x, 25);
-        ctx.lineTo(x, 36);
-        ctx.stroke();
+      for (let x = 15; x <= 33; x += 4.5) {
+        ctx.moveTo(x, 26);
+        ctx.lineTo(x, 37);
       }
+      ctx.stroke();
     },
   };
 
@@ -516,7 +427,7 @@
     if (painter) {
       painter(ctx);
     } else {
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = '#868e96';
       ctx.beginPath();
       ctx.arc(24, 24, 14, 0, Math.PI * 2);
       ctx.fill();

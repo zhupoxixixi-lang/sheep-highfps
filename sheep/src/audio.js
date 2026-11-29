@@ -14,31 +14,49 @@
       this.bindIosFirstTouchUnlock();
     }
 
+    /**
+     * L10：iOS 只在 touchend / click 等“真正的手势”里允许启动音频。
+     * 不再用 { once: true }，也不在第一次 touchstart 时就假定成功：
+     * 每次手势都尝试 resume，只有确认 ctx.state === 'running' 后才标记解锁并移除监听。
+     */
     bindIosFirstTouchUnlock() {
       if (typeof window === 'undefined') return;
+      const events = ['touchstart', 'touchend', 'pointerup', 'click', 'keydown'];
+      const opts = { passive: true, capture: true };
+      const detach = () => {
+        for (const ev of events) window.removeEventListener(ev, unlock, opts);
+      };
+      const markIfRunning = () => {
+        if (this.ctx && this.ctx.state === 'running' && !this.unlocked) {
+          this.unlocked = true;
+          detach();
+        }
+      };
       const unlock = () => {
         if (this.unlocked) return;
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
+        if (!AudioCtx) {
+          detach();
+          return;
+        }
         try {
           if (!this.ctx) this.ctx = new AudioCtx();
-          if (this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {});
-          }
-          // iOS Safari requires playing a silent 1-sample buffer inside a direct touch gesture
+          // iOS Safari requires playing a silent 1-sample buffer inside a direct gesture
           const silent = this.ctx.createBuffer(1, 1, 22050);
           const src = this.ctx.createBufferSource();
           src.buffer = silent;
           src.connect(this.ctx.destination);
           src.start(0);
-          this.unlocked = true;
+          if (this.ctx.state !== 'running') {
+            const p = this.ctx.resume();
+            if (p && typeof p.then === 'function') p.then(markIfRunning, () => {});
+          }
+          markIfRunning();
         } catch {
           // Ignore unlock errors; will retry on next interaction
         }
       };
-      window.addEventListener('touchstart', unlock, { once: true, passive: true, capture: true });
-      window.addEventListener('touchend', unlock, { once: true, passive: true, capture: true });
-      window.addEventListener('pointerdown', unlock, { once: true, passive: true, capture: true });
+      for (const ev of events) window.addEventListener(ev, unlock, opts);
     }
 
     ensure() {
