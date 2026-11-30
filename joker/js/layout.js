@@ -26,7 +26,7 @@
   const CASHOUT_PANEL = { x: 332, y: 164, w: 520, h: 332 };
   const END_PANEL = { x: 312, y: 162, w: 560, h: 310 };
   const HAND_TABLE_MODAL = { x: 160, y: 36, w: 640, h: 468 };
-  const PAUSE_MODAL = { x: 280, y: 66, w: 400, h: 408 };
+  const PAUSE_MODAL = { x: 270, y: 36, w: 420, h: 468 };
 
   const PALETTE = {
     bgDeep: '#090d14',
@@ -291,6 +291,18 @@
     };
   }
 
+  function titleButtons(hasSave) {
+    if (hasSave) {
+      return {
+        resume: { x: Math.round(W / 2 - 210), y: 374, w: 236, h: 60 },
+        newRun: { x: Math.round(W / 2 + 42),  y: 374, w: 168, h: 60 }
+      };
+    }
+    return {
+      start: { x: Math.round(W / 2 - 110), y: 382, w: 220, h: 54 }
+    };
+  }
+
   function tableCenter() {
     return {
       x: SIDEBAR.w + (W - SIDEBAR.w) / 2,
@@ -352,6 +364,7 @@
     shopJokerRect,
     shopPlanetRect,
     packOptionRect,
+    titleButtons,
     tableCenter,
     moneyAnchor,
     chipsBoxAnchor,

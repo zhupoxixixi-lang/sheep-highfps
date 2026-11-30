@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>像素小丑牌 - Pixel Joker</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -11,19 +11,33 @@
     height: 100%;
     background: #090d14;
     overflow: hidden;
-    user-select: none;
+    overscroll-behavior: none;
     -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   #screen {
     display: block;
     width: 100vw;
     height: 100vh;
+    width: 100dvw;
+    height: 100dvh;
     cursor: default;
-    touch-action: manipulation;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #safe-probe {
+    position: fixed;
+    inset: 0;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    pointer-events: none;
+    visibility: hidden;
   }
 </style>
 </head>
 <body>
+<div id="safe-probe" aria-hidden="true"></div>
 <canvas id="screen" aria-label="像素小丑牌游戏画布"></canvas>
 <script>window.PJ_HUB_URL = '../index.html';</script>
 <script src="js/data.js"></script>
@@ -36,6 +50,7 @@
 <script src="js/fx_data.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/vfx.js"></script>
+<script src="js/save.js"></script>
 <script src="js/game.js"></script>
 <script src="js/render.js"></script>
 <script src="js/main.js"></script>

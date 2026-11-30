@@ -1718,14 +1718,14 @@
     ctx.fillStyle = '#f8fafc';
     ctx.fillText(def.short, ix + w / 2, nameY);
 
-    // Live scaling badge (e.g. "×1.4" / "+12倍")
+    // Live scaling or Blueprint copy badge (e.g. "×1.4" / "→ 照片" / "未复制")
     if (o.liveBadge) {
-      ctx.fillStyle = 'rgba(9, 13, 24, 0.86)';
+      ctx.fillStyle = o.liveBadgeBg || 'rgba(9, 13, 24, 0.86)';
       ctx.fillRect(ix + 4, iy + 4, w - 18, 13);
       ctx.font = 'bold 9px ' + fontStack;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffd166';
+      ctx.fillStyle = o.liveBadgeColor || '#ffd166';
       ctx.fillText(o.liveBadge, ix + 7, iy + 11);
     }
 
@@ -1751,7 +1751,15 @@
     ctx.restore();
 
     // Outer rarity / selection pixel bevel border
-    const borderCol = o.selected ? '#ffd166' : o.hovered ? '#7dd3fc' : rar.color;
+    const borderCol = o.selected ? '#ffd166' : o.copyTargetHighlight ? '#38bdf8' : o.hovered ? '#7dd3fc' : rar.color;
+    if (o.copyTargetHighlight) {
+      const pulseA = o.reducedMotion ? 0.7 : 0.55 + 0.35 * Math.sin(time * 7);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, ' + pulseA.toFixed(2) + ')';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ix - 2, iy - 2, w + 4, drawH + 4);
+      ctx.restore();
+    }
     ctx.fillStyle = borderCol;
     ctx.fillRect(ix + 2, iy, w - 4, 2);
     ctx.fillRect(ix, iy + 2, 2, drawH - (isHalf ? 8 : 4));

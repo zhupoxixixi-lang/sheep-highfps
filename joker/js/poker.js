@@ -231,6 +231,58 @@
     return null;
   }
 
+  function isCopyCompatible(def) {
+    if (!def) return false;
+    return !!(
+      typeof def.onHand === 'function' ||
+      typeof def.onCard === 'function' ||
+      typeof def.onHeldCard === 'function' ||
+      typeof def.retriggerCard === 'function' ||
+      typeof def.retriggerHeld === 'function'
+    );
+  }
+
+  // UI-facing resolver using the exact same chain rules as computeScore
+  function resolveCopyInfo(jokers, idx) {
+    const entries = normalizeJokerEntries(jokers);
+    if (idx < 0 || idx >= entries.length) {
+      return { isCopyJoker: false, active: false };
+    }
+    const self = entries[idx];
+    if (!self || !self.def || !self.def.copyMode) {
+      return { isCopyJoker: false, active: false };
+    }
+    const mode = self.def.copyMode;
+    const visited = new Set([idx]);
+    let curIdx = idx;
+    while (curIdx >= 0 && curIdx < entries.length) {
+      const e = entries[curIdx];
+      const m = e.def.copyMode;
+      if (!m) {
+        const compatible = isCopyCompatible(e.def);
+        return {
+          isCopyJoker: true,
+          mode,
+          active: compatible,
+          compatible,
+          reason: compatible ? 'ok' : 'incompatible',
+          targetIndex: curIdx,
+          targetDef: e.def
+        };
+      }
+      const nextIdx = m === 'right' ? curIdx + 1 : 0;
+      if (nextIdx < 0 || nextIdx >= entries.length) {
+        return { isCopyJoker: true, mode, active: false, compatible: false, reason: 'empty', targetIndex: -1, targetDef: null };
+      }
+      if (visited.has(nextIdx)) {
+        return { isCopyJoker: true, mode, active: false, compatible: false, reason: 'cycle', targetIndex: -1, targetDef: null };
+      }
+      visited.add(nextIdx);
+      curIdx = nextIdx;
+    }
+    return { isCopyJoker: true, mode, active: false, compatible: false, reason: 'empty', targetIndex: -1, targetDef: null };
+  }
+
   function roundMult(m) {
     return Math.round(m * 100) / 100;
   }
@@ -567,6 +619,7 @@
     evaluateHand,
     computeScore,
     isCardDebuffed,
-    resolveEffectiveJoker
+    resolveEffectiveJoker,
+    resolveCopyInfo
   };
 })();

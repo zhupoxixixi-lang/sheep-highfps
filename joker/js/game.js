@@ -223,6 +223,51 @@
       };
     }
 
+    function persistRun() {
+      if (!PJ.SAVE) return false;
+      return PJ.SAVE.saveRun(game, game._storage);
+    }
+
+    function clearSavedRun(storage) {
+      if (!PJ.SAVE) return;
+      PJ.SAVE.clearRun(storage || game._storage);
+    }
+
+    function getSavedSummary(storage) {
+      if (!PJ.SAVE) return null;
+      return PJ.SAVE.getRunSummary(storage || game._storage);
+    }
+
+    function hasSavedRun(storage) {
+      return !!getSavedSummary(storage);
+    }
+
+    function hydrateRuntimeCard(raw) {
+      const dp = L ? L.deckPos() : { x: 856, y: 350 };
+      return {
+        id: raw.id || game.cardSeq++,
+        masterId: raw.masterId,
+        rank: raw.rank,
+        suit: raw.suit,
+        enhancement: raw.enhancement || null,
+        edition: raw.edition || null,
+        seal: raw.seal || null,
+        extraChips: raw.extraChips || 0,
+        x: dp.x,
+        y: dp.y,
+        tx: dp.x,
+        ty: dp.y,
+        rot: 0,
+        targetRot: 0,
+        scale: 1,
+        vScale: 0,
+        flipT: 1,
+        flash: 0,
+        shake: 0,
+        hover: 0
+      };
+    }
+
     function setState(next) {
       if (game.state !== next) {
         game.state = next;
@@ -233,9 +278,15 @@
           if (PJ.FX) PJ.FX.stopTag(game, 'onfire');
           if (game.vfx) game.vfx.onFire = false;
         }
+        if (next === 'gameover' || next === 'victory') {
+          clearSavedRun();
+        }
         if (game.vfx && PJ.VFX) {
           PJ.VFX.triggerTransition(game.vfx);
         }
+      }
+      if (PJ.AUDIO && typeof PJ.AUDIO.setScene === 'function') {
+        PJ.AUDIO.setScene(next === 'play' && game.blindIdx === 2 ? 'boss' : next);
       }
     }
 
@@ -555,6 +606,150 @@
       game.pendingOutcome = null;
       syncUpcomingBlindPreview();
       setState('blindSelect');
+      persistRun();
+    }
+
+    function resumeSavedRun(storage) {
+      if (!PJ.SAVE) return false;
+      const store = storage || game._storage;
+      const data = PJ.SAVE.loadRun(store);
+      if (!data) return false;
+
+      game.endless = !!data.endless;
+      game.ante = data.ante;
+      game.blindIdx = data.blindIdx;
+      game.anteBossId = data.anteBossId;
+      game.anteVoucherId = data.anteVoucherId || null;
+      game.money = data.money;
+      game.handSizePenalty = data.handSizePenalty || 0;
+      game.handLimit = data.handLimit || getBaseHandLimit();
+      game.handsLeft = data.handsLeft;
+      game.discardsLeft = data.discardsLeft;
+      game.handsPlayedInRound = data.handsPlayedInRound || 0;
+      game.discardsUsedInRound = data.discardsUsedInRound || 0;
+      game.glassBrokenCount = data.glassBrokenCount || 0;
+      game.targetScore = data.targetScore;
+      game.roundScore = data.roundScore || 0;
+      game.displayRoundScore = game.roundScore;
+      game.displayChips = 0;
+      game.displayMult = 0;
+      game.displayTotal = null;
+      game.displayHandName = '--';
+      game.displayHandLevel = 0;
+      game.bestHand = data.bestHand || 0;
+      game.handsPlayedTotal = data.handsPlayedTotal || 0;
+      game.lastPlayedHandType = data.lastPlayedHandType || 'HIGH';
+      game.sortMode = data.sortMode || 'rank';
+      game.rerollCost = data.rerollCost || getBaseRerollCost();
+      game.cardSeq = Math.max(1, data.cardSeq || 1);
+      game.masterSeq = Math.max(1, data.masterSeq || 1);
+      game.consSeq = Math.max(1, data.consSeq || 1);
+
+      game.vouchers = new Set(data.vouchers || []);
+      game.unlockedSecretHands = new Set(data.unlockedSecretHands || []);
+      game.activeTags = (data.activeTags || []).slice();
+      game.blindTags = Array.isArray(data.blindTags) ? data.blindTags.slice(0, 2) : rollAnteSkipTags();
+      game.skippedBlinds = Array.isArray(data.skippedBlinds) ? [!!data.skippedBlinds[0], !!data.skippedBlinds[1]] : [false, false];
+
+      resetLevels();
+      if (data.levels) {
+        Object.keys(data.levels).forEach((k) => { game.levels[k] = data.levels[k]; });
+      }
+      if (data.handPlayCounts) {
+        Object.keys(data.handPlayCounts).forEach((k) => { game.handPlayCounts[k] = data.handPlayCounts[k]; });
+      }
+
+      game.masterDeck = (data.masterDeck || []).map((c) => ({
+        masterId: c.masterId,
+        rank: c.rank,
+        suit: c.suit,
+        enhancement: c.enhancement || null,
+        edition: c.edition || null,
+        seal: c.seal || null,
+        extraChips: c.extraChips || 0
+      }));
+      game.deck = (data.deck || []).map(hydrateRuntimeCard);
+      game.hand = (data.hand || []).map(hydrateRuntimeCard);
+      game.playedCards = [];
+
+      game.jokers = (data.jokers || []).map((raw, i) => {
+        const slot = L ? L.jokerSlotPos(i, Math.max(5, data.jokers.length)) : { x: 264 };
+        const inst = makeJokerInstance(raw.id, raw.edition, slot.x);
+        const def = D.JOKER_MAP[raw.id];
+        inst.state = Object.assign(def && def.initState ? def.initState() : {}, raw.state || {});
+        inst.sellBonus = raw.sellBonus || 0;
+        inst.scale = 1;
+        inst.shake = 0;
+        inst.flash = 0;
+        return inst;
+      });
+      syncJokerPositions(true);
+
+      game.consumables = (data.consumables || []).map((c) => ({ uid: c.uid, kind: c.kind, id: c.id }));
+      game.shopItems = (data.shopItems || []).map((it) => ({ ...it }));
+      game.shopVoucher = data.shopVoucher ? { ...data.shopVoucher } : null;
+      game.shopPacks = (data.shopPacks || []).map((pk) => ({ ...pk }));
+      syncLegacyShopAliases();
+
+      game.cashoutInfo = data.cashoutInfo ? { ...data.cashoutInfo } : null;
+      game.cashoutRevealT = data.state === 'cashout' ? 1 : 0;
+
+      if (data.packState) {
+        const ps = data.packState;
+        game.packState = {
+          packId: ps.packId,
+          name: ps.name,
+          picksLeft: ps.picksLeft,
+          needsHand: !!ps.needsHand,
+          options: (ps.options || []).map((opt) =>
+            opt.kind === 'card' && opt.card ? { kind: 'card', picked: !!opt.picked, card: hydrateRuntimeCard(opt.card) } : { ...opt }
+          ),
+          hand: (ps.hand || []).map(hydrateRuntimeCard),
+          selectedHandIds: new Set(),
+          hint: ps.hint || '',
+          returnState: ps.returnState || 'shop',
+          openAnimT: 0
+        };
+      } else {
+        game.packState = null;
+      }
+
+      game.selectedIds.clear();
+      game.previewScoringIds.clear();
+      game.selectedJokerIdx = -1;
+      game.selectedConsumableIdx = -1;
+      game.showHandTable = false;
+      game.showMenu = false;
+      game.showDeckOverlay = false;
+      game.phase = 'select';
+      game.queue = [];
+      game.popups = [];
+      game.fx = [];
+      if (game.vfx) {
+        game.vfx.particles = [];
+        game.vfx.flyCards = [];
+        game.vfx.onFire = false;
+      }
+      game.roundRoll = null;
+      game.pendingOutcome = null;
+
+      setState(data.state);
+      layoutHand();
+      for (let i = 0; i < game.hand.length; i++) {
+        game.hand[i].x = game.hand[i].tx;
+        game.hand[i].y = game.hand[i].ty;
+        game.hand[i].rot = game.hand[i].targetRot || 0;
+      }
+      if (game.packState && game.packState.hand) {
+        for (let i = 0; i < game.packState.hand.length; i++) {
+          const c = game.packState.hand[i];
+          c.x = c.tx;
+          c.y = c.ty;
+          c.rot = c.targetRot || 0;
+        }
+      }
+      if (data.state === 'play') updatePreview();
+      return true;
     }
 
     function returnToTitle() {
@@ -667,11 +862,35 @@
 
     function sortHand(mode) {
       if (mode) game.sortMode = mode;
-      sortCards(game.hand, game.sortMode);
-      if (game.packState && game.packState.hand) {
-        sortCards(game.packState.hand, game.sortMode);
+      if (game.sortMode === 'rank' || game.sortMode === 'suit') {
+        sortCards(game.hand, game.sortMode);
+        if (game.packState && game.packState.hand) {
+          sortCards(game.packState.hand, game.sortMode);
+        }
       }
       layoutHand();
+      if (mode) persistRun();
+    }
+
+    function reorderHandCard(fromIdx, toIdx) {
+      let arr = null;
+      if (game.state === 'pack' && game.packState && game.packState.needsHand) {
+        arr = game.packState.hand;
+      } else if (game.state === 'play' && game.phase === 'select') {
+        arr = game.hand;
+      }
+      if (!arr || arr.length < 2) return false;
+      if (fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length || fromIdx === toIdx) {
+        return false;
+      }
+      const moved = arr.splice(fromIdx, 1)[0];
+      arr.splice(toIdx, 0, moved);
+      game.sortMode = 'custom';
+      layoutHand();
+      if (game.state === 'play') updatePreview();
+      if (PJ.AUDIO) PJ.AUDIO.select(true);
+      persistRun();
+      return true;
     }
 
     function updatePreview() {
@@ -715,7 +934,11 @@
       card.scale = 0.88;
       card.vScale = 2.2;
       game.hand.push(card);
-      sortHand(game.sortMode);
+      if (game.sortMode === 'rank' || game.sortMode === 'suit') {
+        sortHand(game.sortMode);
+      } else {
+        layoutHand();
+      }
       return true;
     }
 
@@ -806,6 +1029,7 @@
       enqueueDeal(game.handLimit, () => {
         game.phase = 'select';
         updatePreview();
+        persistRun();
       });
     }
 
@@ -840,6 +1064,7 @@
           game.activeTags.push(tagDef.id);
         }
       }
+      persistRun();
       return true;
     }
 
@@ -1037,6 +1262,7 @@
         setState('cashout');
         game.phase = 'select';
         game.pendingOutcome = null;
+        persistRun();
         return;
       }
 
@@ -1057,10 +1283,12 @@
           }
           game.phase = 'select';
           updatePreview();
+          if (game.state === 'play') persistRun();
         });
       } else {
         game.phase = 'select';
         updatePreview();
+        persistRun();
       }
       game.pendingOutcome = null;
     }
@@ -1082,6 +1310,7 @@
       }
       // Glass shatter -> permanently destroy from masterDeck & increment glassBrokenCount
       if (res.shatterCardIds && res.shatterCardIds.length > 0) {
+        if (PJ.AUDIO && PJ.AUDIO.shatter) PJ.AUDIO.shatter();
         res.shatterCardIds.forEach((cid) => {
           const c = game.playedCards.find((x) => x.id === cid);
           if (c) {
@@ -1155,9 +1384,11 @@
 
       let soundStep = 0;
       const totalJokers = Math.max(5, game.jokers.length);
+      const paceScale = res.events.length > 12 ? Math.max(0.38, 12 / res.events.length) : 1;
       for (let i = 0; i < res.events.length; i++) {
         const ev = res.events[i];
-        const waitDur = ev.kind === 'base' ? 0.2 : ev.kind === 'card' || ev.kind === 'held' ? 0.3 : 0.34;
+        const baseWait = ev.kind === 'base' ? 0.2 : ev.kind === 'card' || ev.kind === 'held' ? 0.3 : 0.34;
+        const waitDur = Math.max(0.11, Math.round(baseWait * paceScale * 1000) / 1000);
         const stepIndex = i;
         game.queue.push({
           wait: waitDur,
@@ -1413,6 +1644,7 @@
         }
         game.phase = 'select';
         updatePreview();
+        if (game.state === 'play') persistRun();
       });
     }
 
@@ -1449,6 +1681,7 @@
       const cw = L ? L.CARD_W : 68;
       const ch = L ? L.CARD_H : 96;
 
+      let foilTriggered = false;
       if (def.enhance) {
         selCards.forEach((c) => {
           c.enhancement = def.enhance;
@@ -1466,6 +1699,7 @@
           if (game.vfx && PJ.VFX) PJ.VFX.starDust(game.vfx, c.tx + cw / 2, c.ty + ch / 2);
         });
       } else if (def.setSeal) {
+        foilTriggered = true;
         selCards.forEach((c) => {
           c.seal = def.setSeal;
           c.scale = 1.24;
@@ -1516,6 +1750,7 @@
         const cands = game.jokers.filter((j) => !j.edition);
         if (cands.length === 0) return false;
         if (Math.random() < 0.25) {
+          foilTriggered = true;
           const jk = pickOne(cands);
           jk.edition = rollRandomCardEdition();
           jk.scale = 1.3;
@@ -1532,6 +1767,7 @@
           spawnPopup(ox, oy - 10, '未生效!', '#cbd5e1', { bg: '#2b303a', border: '#94a3b8', big: true });
         }
       } else if (def.action === 'aura' && selCards.length === 1) {
+        foilTriggered = true;
         const c = selCards[0];
         c.edition = rollRandomCardEdition();
         c.scale = 1.26;
@@ -1557,6 +1793,7 @@
       } else if (def.action === 'ectoplasm') {
         const cands = game.jokers.filter((j) => !j.edition);
         if (cands.length === 0) return false;
+        foilTriggered = true;
         const jk = pickOne(cands);
         jk.edition = 'negative';
         jk.scale = 1.3;
@@ -1581,9 +1818,16 @@
       }
 
       if (selSet) selSet.clear();
-      sortHand(game.sortMode);
+      if (game.sortMode === 'rank' || game.sortMode === 'suit') {
+        sortHand(game.sortMode);
+      } else {
+        layoutHand();
+      }
       if (game.state === 'play') updatePreview();
-      if (PJ.AUDIO) PJ.AUDIO.buy();
+      if (PJ.AUDIO) {
+        if (foilTriggered && PJ.AUDIO.foil) PJ.AUDIO.foil();
+        else PJ.AUDIO.buy();
+      }
       return true;
     }
 
@@ -1620,6 +1864,7 @@
       if (ok) {
         game.consumables.splice(idx, 1);
         game.selectedConsumableIdx = -1;
+        persistRun();
       }
       return ok;
     }
@@ -1636,6 +1881,7 @@
       if (PJ.AUDIO) PJ.AUDIO.buy();
       fx('poof', slot.cx, slot.cy + 12, { scale: 0.55, rate: 1.6, layer: 'over' });
       coinBurst(slot.cx, slot.cy, 4);
+      persistRun();
     }
 
     // Shop Generation & Purchasing
@@ -1754,6 +2000,7 @@
           ? { id: game.anteVoucherId, cost: discountPrice(D.VOUCHER_MAP[game.anteVoucherId].cost), sold: false }
           : null;
       game.shopPacks = rollShopPacks();
+      persistRun();
     }
 
     function coinBurst(fromX, fromY, count) {
@@ -1824,6 +2071,7 @@
           PJ.VFX.addFlyCard(game.vfx, item.id, sr.cardX, sr.cardY, targetSlot.x, targetSlot.y);
           PJ.VFX.bump(game.vfx, 'money', 0.7);
         }
+        persistRun();
         return true;
       }
 
@@ -1832,6 +2080,7 @@
         item.sold = true;
         applyConsumableEffect(item, null, null, { x: sr.cardCx, y: sr.cardCy });
         if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.7);
+        persistRun();
         return true;
       }
 
@@ -1844,6 +2093,7 @@
         const cSlot = L ? L.consumableSlotPos(game.consumables.length - 1, getMaxConsumables()) : { cx: 810, cy: 90 };
         fx('collect-burst', cSlot.cx, cSlot.cy + 8, { scale: 0.65, rate: 1.4, layer: 'over', blend: 'lighter' });
         if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.7);
+        persistRun();
         return true;
       }
       return false;
@@ -1902,6 +2152,7 @@
         border: '#ffd166',
         big: true
       });
+      persistRun();
       return true;
     }
 
@@ -1971,7 +2222,9 @@
       const tempHand = def.needsHand
         ? shuffle(game.masterDeck.slice()).slice(0, Math.min(8, game.masterDeck.length)).map((mc) => makeRuntimeCard(mc))
         : [];
-      if (tempHand.length > 0) sortCards(tempHand, game.sortMode);
+      if (tempHand.length > 0 && (game.sortMode === 'rank' || game.sortMode === 'suit')) {
+        sortCards(tempHand, game.sortMode);
+      }
 
       game.packState = {
         packId,
@@ -1981,11 +2234,18 @@
         options,
         hand: tempHand,
         selectedHandIds: new Set(),
-        hint: def.needsHand ? '先选下方手牌目标，再点击上方卡牌使用' : '点击上方任意卡牌领取',
-        returnState: returnState || 'shop'
+        hint: def.needsHand ? '先选下方手牌目标（可拖拽理牌），再点击上方卡牌使用' : '点击上方任意卡牌领取',
+        returnState: returnState || 'shop',
+        openAnimT: isReduced() ? 0 : 0.34
       };
       setState('pack');
       layoutHand();
+      if (PJ.AUDIO && PJ.AUDIO.packOpen) PJ.AUDIO.packOpen();
+      if (game.vfx && PJ.VFX && L) {
+        const tc = L.tableCenter();
+        PJ.VFX.starDust(game.vfx, tc.x, 252);
+      }
+      persistRun();
       return true;
     }
 
@@ -2052,6 +2312,7 @@
         game.packState = null;
         setState(ret);
       }
+      persistRun();
       return true;
     }
 
@@ -2061,6 +2322,7 @@
       game.packState = null;
       if (PJ.AUDIO) PJ.AUDIO.select(false);
       setState(ret);
+      persistRun();
     }
 
     function rerollShop() {
@@ -2070,11 +2332,13 @@
       if (PJ.AUDIO) PJ.AUDIO.select(true);
       if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.6);
       populateShop(false);
+      persistRun();
     }
 
     function leaveShop() {
       if (game.state !== 'shop') return;
       setState('blindSelect');
+      persistRun();
     }
 
     function selectOwnedJoker(idx) {
@@ -2092,17 +2356,29 @@
       if (PJ.AUDIO) PJ.AUDIO.select(game.selectedJokerIdx !== -1);
     }
 
+    function reorderOwnedJoker(fromIdx, toIdx) {
+      if (game.phase === 'busy') return false;
+      if (fromIdx < 0 || fromIdx >= game.jokers.length || toIdx < 0 || toIdx >= game.jokers.length || fromIdx === toIdx) {
+        return false;
+      }
+      const selectedRef = game.selectedJokerIdx >= 0 ? game.jokers[game.selectedJokerIdx] : null;
+      const moved = game.jokers.splice(fromIdx, 1)[0];
+      game.jokers.splice(toIdx, 0, moved);
+      if (selectedRef) {
+        game.selectedJokerIdx = game.jokers.indexOf(selectedRef);
+      }
+      syncJokerPositions(false);
+      if (PJ.AUDIO) PJ.AUDIO.select(true);
+      persistRun();
+      return true;
+    }
+
     function moveOwnedJoker(dir) {
       const idx = game.selectedJokerIdx;
       if (idx < 0 || idx >= game.jokers.length) return;
       const ni = idx + dir;
       if (ni < 0 || ni >= game.jokers.length) return;
-      const tmp = game.jokers[idx];
-      game.jokers[idx] = game.jokers[ni];
-      game.jokers[ni] = tmp;
-      game.selectedJokerIdx = ni;
-      syncJokerPositions(false);
-      if (PJ.AUDIO) PJ.AUDIO.select(true);
+      reorderOwnedJoker(idx, ni);
     }
 
     function sellOwnedJoker() {
@@ -2118,6 +2394,7 @@
       if (PJ.AUDIO) PJ.AUDIO.buy();
       fx('poof', slot.cx, slot.cy + 16, { scale: 0.68, rate: 1.6, layer: 'over' });
       coinBurst(slot.cx, slot.cy, Math.min(8, Math.max(3, val + 2)));
+      persistRun();
     }
 
     function cycleSpeed() {
@@ -2170,6 +2447,9 @@
       game.time += gdt;
       if (game.state === 'cashout') game.cashoutRevealT += rdt;
       if (game.shopRerollT > 0) game.shopRerollT = Math.max(0, game.shopRerollT - rdt);
+      if (game.packState && game.packState.openAnimT > 0) {
+        game.packState.openAnimT = Math.max(0, game.packState.openAnimT - rdt);
+      }
 
       if (game.queue.length > 0) {
         const head = game.queue[0];
@@ -2225,6 +2505,11 @@
 
     game.api = {
       startNewRun,
+      resumeSavedRun,
+      hasSavedRun,
+      getSavedSummary,
+      clearSavedRun,
+      persistRun,
       returnToTitle,
       toggleMenu,
       toggleDeckOverlay,
@@ -2242,6 +2527,7 @@
       toggleCard,
       clearSelection,
       sortHand,
+      reorderHandCard,
       canPlaySelected,
       canDiscardSelected,
       playSelected,
@@ -2261,6 +2547,7 @@
       leaveShop,
       selectOwnedJoker,
       moveOwnedJoker,
+      reorderOwnedJoker,
       sellOwnedJoker,
       selectConsumable,
       canUseSelectedConsumable,
