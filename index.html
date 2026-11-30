@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="小游戏厅">
-  <meta name="description" content="三款即点即玩的小游戏：牧场三消、沙丘快跑、荷塘进化。手机电脑都能玩。">
-  <title>小游戏厅 · 牧场三消 / 沙丘快跑 / 荷塘进化</title>
+  <meta name="description" content="四款即点即玩的小游戏：牧场三消、沙丘快跑、荷塘进化、像素小丑牌。手机电脑都能玩。">
+  <title>小游戏厅 · 牧场三消 / 沙丘快跑 / 荷塘进化 / 像素小丑牌</title>
   <script>
     /* 尽早应用用户保存的主题，避免闪烁（与 shared/ui.js 共用 arcade.theme） */
     try {
@@ -24,7 +24,7 @@
     <header class="hub-hero">
       <div class="hub-hero__text">
         <h1>小游戏厅</h1>
-        <p class="hub-hero__sub">三款即点即玩的小游戏，手机电脑都能玩</p>
+        <p class="hub-hero__sub">四款即点即玩的小游戏，手机电脑都能玩</p>
       </div>
       <div class="ui-segmented hub-theme" role="group" aria-label="外观">
         <button class="ui-segmented__item" type="button" data-theme-pref="auto" aria-pressed="true">跟随系统</button>
@@ -189,6 +189,66 @@
             <li class="ui-badge">多种难度</li>
           </ul>
           <a class="ui-btn ui-btn--primary game-card__cta" href="./dragon/index.html" aria-label="开始游戏：荷塘进化">开始游戏</a>
+        </div>
+      </article>
+
+      <article class="game-card">
+        <a class="game-card__cover cover--joker" href="./joker/index.html" tabindex="-1" aria-hidden="true">
+          <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" focusable="false">
+            <rect class="cv-bg" width="160" height="90"/>
+            <g class="cv-swirl" fill="none" stroke-linecap="round">
+              <path d="M-6 24q42-18 84 4t88-6" stroke-width="10"/>
+              <path d="M-6 70q44 16 86-6t86 8" stroke-width="10"/>
+            </g>
+            <!-- 左后扑克牌 A♠ -->
+            <g transform="translate(36 22) rotate(-11)">
+              <rect class="cv-shadow" x="1" y="2" width="28" height="38" rx="4"/>
+              <rect class="cv-paper" width="28" height="38" rx="4"/>
+              <circle class="cv-spade" cx="14" cy="19" r="4.5"/>
+              <path class="cv-spade" d="M14 10l6 8H8z M12.2 22h3.6l1.2 4h-6z"/>
+            </g>
+            <!-- 右后扑克牌 K♥ -->
+            <g transform="translate(96 20) rotate(11)">
+              <rect class="cv-shadow" x="1" y="2" width="28" height="38" rx="4"/>
+              <rect class="cv-paper" width="28" height="38" rx="4"/>
+              <path class="cv-heart" d="M14 25c-6-4.2-8-7.5-8-10.2a4.2 4.2 0 0 1 8-1.6a4.2 4.2 0 0 1 8 1.6c0 2.7-2 6-8 10.2z"/>
+            </g>
+            <!-- 中央小丑牌 -->
+            <g transform="translate(62 12)">
+              <rect class="cv-shadow" x="2" y="3" width="36" height="50" rx="5"/>
+              <rect class="cv-joker-bg" width="36" height="50" rx="5"/>
+              <rect class="cv-joker-rim" x="1.5" y="1.5" width="33" height="47" rx="4" fill="none" stroke-width="1.6"/>
+              <!-- 双铃小丑帽 -->
+              <path class="cv-hat-l" d="M18 17c-2-5-7-8-11-5c3 2 5 5 5 8z"/>
+              <path class="cv-hat-r" d="M18 17c2-5 7-8 11-5c-3 2-5 5-5 8z"/>
+              <circle class="cv-gold" cx="7" cy="12" r="2.2"/>
+              <circle class="cv-gold" cx="29" cy="12" r="2.2"/>
+              <!-- 笑脸 -->
+              <circle class="cv-face" cx="18" cy="25" r="7.5"/>
+              <circle class="cv-eye" cx="15.3" cy="24" r="1.3"/>
+              <circle class="cv-eye" cx="20.7" cy="24" r="1.3"/>
+              <path class="cv-smile" d="M14.5 28q3.5 3 7 0" fill="none" stroke-width="1.6" stroke-linecap="round"/>
+              <!-- 底部金徽领子 -->
+              <path class="cv-gold" d="M10 35l4 4l4-3l4 3l4-4l-2 6H12z"/>
+            </g>
+            <!-- 底部筹码 × 倍率 徽标 -->
+            <rect class="cv-chips" x="42" y="67" width="32" height="14" rx="4"/>
+            <rect class="cv-mult" x="86" y="67" width="32" height="14" rx="4"/>
+            <path class="cv-gold" d="M77.5 71.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <g class="cv-eye-w">
+              <circle cx="54" cy="74" r="2.2"/><circle cx="62" cy="74" r="2.2"/>
+              <circle cx="98" cy="74" r="2.2"/><circle cx="106" cy="74" r="2.2"/>
+            </g>
+          </svg>
+        </a>
+        <div class="game-card__body">
+          <h2 class="game-card__title">像素小丑牌</h2>
+          <p class="game-card__desc">凑齐扑克牌型，搭配 26 张特色小丑与星球升级，挑战 8 个底注。</p>
+          <ul class="game-card__tags" aria-label="特点">
+            <li class="ui-badge">肉鸽构筑</li>
+            <li class="ui-badge">多档变速</li>
+          </ul>
+          <a class="ui-btn ui-btn--primary game-card__cta" href="./joker/index.html" aria-label="开始游戏：像素小丑牌">开始游戏</a>
         </div>
       </article>
     </section>

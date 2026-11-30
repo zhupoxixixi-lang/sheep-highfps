@@ -56,7 +56,7 @@
 /* ---------- 游戏卡片 ---------- */
 .game-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: var(--s-4);
 }
 
@@ -242,12 +242,38 @@
 .cover--dragon .cv-hero-stroke { stroke: var(--cv-hero); }
 .cover--dragon .cv-fin         { fill: var(--cv-fin); }
 
+/* 像素小丑牌 */
+.cover--joker {
+  --cv-bg: #153c34; --cv-swirl: #1d5146; --cv-paper: #faf5eb;
+  --cv-spade: #1e293b; --cv-heart: #e63946;
+  --cv-joker-bg: #1f2b4d; --cv-joker-rim: #ffd166;
+  --cv-hat-l: #e63946; --cv-hat-r: #3a86ff; --cv-face: #fff9eb;
+  --cv-smile: #e63946; --cv-gold: #ffd166;
+  --cv-chips: #1d5bbf; --cv-mult: #c92a42;
+}
+.cover--joker .cv-bg        { fill: var(--cv-bg); }
+.cover--joker .cv-swirl     { stroke: var(--cv-swirl); opacity: 0.7; }
+.cover--joker .cv-paper     { fill: var(--cv-paper); }
+.cover--joker .cv-spade     { fill: var(--cv-spade); }
+.cover--joker .cv-heart     { fill: var(--cv-heart); }
+.cover--joker .cv-joker-bg  { fill: var(--cv-joker-bg); }
+.cover--joker .cv-joker-rim { stroke: var(--cv-joker-rim); }
+.cover--joker .cv-hat-l     { fill: var(--cv-hat-l); }
+.cover--joker .cv-hat-r     { fill: var(--cv-hat-r); }
+.cover--joker .cv-face      { fill: var(--cv-face); }
+.cover--joker .cv-smile     { stroke: var(--cv-smile); }
+.cover--joker .cv-gold      { fill: var(--cv-gold); color: var(--cv-gold); }
+.cover--joker .cv-chips     { fill: var(--cv-chips); }
+.cover--joker .cv-mult      { fill: var(--cv-mult); }
+
 /* 深色：封面整体压暗、降低饱和，保持同一构图 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .cover--sheep  { --cv-bg: #24321f; --cv-dot: #2f4129; --cv-card: #e9ece4; --cv-card-dim: #3a4734; --cv-icon-dim: #56664f; --cv-tray: #2c3328; --cv-slot: #5d6655; --cv-leaf: #4f9a49; }
   :root:not([data-theme="light"]) .cover--dino   { --cv-bg: #23211d; --cv-ground: #2a2722; --cv-line: #8d8473; --cv-cloud: #34312b; --cv-player: #f0a066; --cv-player-light: #fbe1c4; --cv-rock: #a99d8a; --cv-rock-shade: #867b6a; --cv-rock-light: #cbc1af; --cv-flyer: #9fb2c8; --cv-flyer-light: #e6ebf1; --cv-beak: #e5a54b; }
   :root:not([data-theme="light"]) .cover--dragon { --cv-bg: #12302d; --cv-ripple: #6fb5ab; --cv-pad: #3f7a4a; --cv-hero: #5fd0c3; }
+  :root:not([data-theme="light"]) .cover--joker  { --cv-bg: #0f2924; --cv-swirl: #173b34; --cv-joker-bg: #17203a; --cv-paper: #efe8da; }
 }
 :root[data-theme="dark"] .cover--sheep  { --cv-bg: #24321f; --cv-dot: #2f4129; --cv-card: #e9ece4; --cv-card-dim: #3a4734; --cv-icon-dim: #56664f; --cv-tray: #2c3328; --cv-slot: #5d6655; --cv-leaf: #4f9a49; }
 :root[data-theme="dark"] .cover--dino   { --cv-bg: #23211d; --cv-ground: #2a2722; --cv-line: #8d8473; --cv-cloud: #34312b; --cv-player: #f0a066; --cv-player-light: #fbe1c4; --cv-rock: #a99d8a; --cv-rock-shade: #867b6a; --cv-rock-light: #cbc1af; --cv-flyer: #9fb2c8; --cv-flyer-light: #e6ebf1; --cv-beak: #e5a54b; }
 :root[data-theme="dark"] .cover--dragon { --cv-bg: #12302d; --cv-ripple: #6fb5ab; --cv-pad: #3f7a4a; --cv-hero: #5fd0c3; }
+:root[data-theme="dark"] .cover--joker  { --cv-bg: #0f2924; --cv-swirl: #173b34; --cv-joker-bg: #17203a; --cv-paper: #efe8da; }
