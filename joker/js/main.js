@@ -127,6 +127,8 @@
       const idx = Number(key) - 1;
       if (game.state === 'play' && idx < game.hand.length) {
         game.api.toggleCard(game.hand[idx].id);
+      } else if (game.state === 'pack' && game.packState && game.packState.needsHand && idx < game.packState.hand.length) {
+        game.api.toggleCard(game.packState.hand[idx].id);
       }
     }
   });

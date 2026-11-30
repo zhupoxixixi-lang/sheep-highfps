@@ -1402,19 +1402,64 @@
       ctx.fillRect(ix - 3, iy - 3, w + 6, h + 6);
     }
 
-    // 2px pixel cut-corner card body
-    const bodyCol = o.debuffed ? '#a9b0ba' : o.selected ? P.paperSelected : P.paper;
+    const enh = card.enhancement || null;
+    const isStone = enh === 'stone';
+
+    // 2px pixel cut-corner card body with enhancement material
+    let bodyCol = o.debuffed ? '#a9b0ba' : o.selected ? P.paperSelected : P.paper;
+    let edgeCol = o.debuffed ? '#7a828f' : o.selected ? '#f1dfa1' : P.paperEdge;
+    if (!o.debuffed) {
+      if (enh === 'glass') { bodyCol = '#d8f3ff'; edgeCol = '#7dd3fc'; }
+      else if (enh === 'steel') { bodyCol = '#cbd5e1'; edgeCol = '#64748b'; }
+      else if (enh === 'stone') { bodyCol = '#64748b'; edgeCol = '#334155'; }
+      else if (enh === 'gold') { bodyCol = '#fde047'; edgeCol = '#ca8a04'; }
+      else if (enh === 'lucky') { bodyCol = '#ecfdf5'; edgeCol = '#86efac'; }
+      else if (enh === 'mult') { bodyCol = '#ffe4e6'; edgeCol = '#fda4af'; }
+      else if (enh === 'bonus') { bodyCol = '#e0f2fe'; edgeCol = '#7dd3fc'; }
+    }
+
     ctx.fillStyle = bodyCol;
     ctx.fillRect(ix + 2, iy, w - 4, h);
     ctx.fillRect(ix, iy + 2, w, h - 4);
     ctx.fillRect(ix + 1, iy + 1, w - 2, h - 2);
 
+    // Enhancement surface texture accents
+    if (enh === 'steel') {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(ix + 5, iy + 5, 3, 3);
+      ctx.fillRect(ix + w - 8, iy + 5, 3, 3);
+      ctx.fillRect(ix + 5, iy + h - 9, 3, 3);
+      ctx.fillRect(ix + w - 8, iy + h - 9, 3, 3);
+    } else if (enh === 'glass') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(ix + 14, iy + 2);
+      ctx.lineTo(ix + 26, iy + 2);
+      ctx.lineTo(ix + 6, iy + 48);
+      ctx.lineTo(ix + 2, iy + 48);
+      ctx.closePath();
+      ctx.fill();
+    } else if (enh === 'wild') {
+      ctx.fillStyle = '#e63946'; ctx.fillRect(ix + 2, iy + 2, 10, 3);
+      ctx.fillStyle = '#f97316'; ctx.fillRect(ix + w - 12, iy + 2, 10, 3);
+      ctx.fillStyle = '#10b981'; ctx.fillRect(ix + 2, iy + h - 7, 10, 3);
+      ctx.fillStyle = '#3b82f6'; ctx.fillRect(ix + w - 12, iy + h - 7, 10, 3);
+    } else if (enh === 'lucky') {
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(ix + w - 14, iy + 10, 4, 4);
+      ctx.fillRect(ix + 10, iy + h - 18, 4, 4);
+    } else if (enh === 'gold') {
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillRect(ix + 6, iy + 4, w - 12, 3);
+    }
+
     // Paper 3D bottom thickness lip
-    ctx.fillStyle = o.debuffed ? '#7a828f' : o.selected ? '#f1dfa1' : P.paperEdge;
+    ctx.fillStyle = edgeCol;
     ctx.fillRect(ix + 2, iy + h - 5, w - 4, 3);
 
     // Crisp 2px pixel outline
-    const borderCol = o.selected ? '#ffd166' : o.hovered ? '#38bdf8' : o.scoringHint ? '#f59e0b' : '#141a29';
+    const enhBorder = enh === 'glass' ? '#38bdf8' : enh === 'gold' ? '#b45309' : enh === 'wild' ? '#a855f7' : enh === 'mult' ? '#e11d48' : enh === 'bonus' ? '#2563eb' : null;
+    const borderCol = o.selected ? '#ffd166' : o.hovered ? '#38bdf8' : o.scoringHint ? '#f59e0b' : enhBorder || '#141a29';
     ctx.fillStyle = borderCol;
     ctx.fillRect(ix + 2, iy, w - 4, 2);
     ctx.fillRect(ix + 2, iy + h - 2, w - 4, 2);
@@ -1425,79 +1470,124 @@
     ctx.fillRect(ix + 1, iy + h - 3, 2, 2);
     ctx.fillRect(ix + w - 3, iy + h - 3, 2, 2);
 
-    // Top-left rank & mini suit
-    ctx.font = 'bold 14px ' + fontStack;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = col;
-    ctx.fillText(lbl, ix + (lbl === '10' ? 4 : 6), iy + 4);
-    drawSprite(ctx, 'suit_s_' + card.suit, SUIT_SMALL[card.suit], col, ix + 6, iy + 20, 1);
-
-    // Bottom-right rank & mini suit (clean corner anchor)
-    ctx.font = 'bold 12px ' + fontStack;
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = col;
-    ctx.fillText(lbl, ix + w - 5, iy + h - 5);
-
-    // Center artwork by rank category
-    if (card.rank === 14) {
-      // Ace: ornate 13x13 centerpiece at 2x pixel scale (26x26)
-      drawSprite(ctx, 'suit_ace_' + card.suit + '_' + (highContrast ? '4' : '2'), SUIT_LARGE[card.suit], shades, ix + Math.round((w - 26) / 2), iy + Math.round((h - 26) / 2) + 2, 2);
-    } else if (card.rank >= 11 && card.rank <= 13) {
-      // Royal J/Q/K portrait inside subtle inner frame
-      const fx = ix + 14;
-      const fy = iy + 22;
-      const fw = w - 28;
-      const fh = h - 40;
-      ctx.fillStyle = o.debuffed ? '#949ca8' : '#efe7d6';
-      ctx.fillRect(fx, fy, fw, fh);
-      ctx.fillStyle = '#cbbda3';
-      ctx.fillRect(fx, fy, fw, 1);
-      ctx.fillRect(fx, fy + fh - 1, fw, 1);
-      ctx.fillRect(fx, fy, 1, fh);
-      ctx.fillRect(fx + fw - 1, fy, 1, fh);
-
-      const royalKey = card.rank === 11 ? 'J' : card.rank === 12 ? 'Q' : 'K';
-      const royalPal = {
-        o: '#151a28',
-        g: '#f59e0b',
-        h: '#fef08a',
-        s: '#fbd3a8',
-        e: '#1e293b',
-        p: col,
-        q: shades.h,
-        w: '#ffffff'
-      };
-      drawSprite(
-        ctx,
-        'royal_' + royalKey + '_' + card.suit + '_' + (highContrast ? '4' : '2'),
-        ROYAL_PORTRAITS[royalKey],
-        royalPal,
-        ix + Math.round((w - 32) / 2),
-        iy + Math.round((h - 40) / 2) + 2,
-        2
-      );
+    if (isStone) {
+      // Stone card: rugged slab + cracks + bold +50
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(ix + 10, iy + 16, 18, 2);
+      ctx.fillRect(ix + 26, iy + 18, 2, 12);
+      ctx.fillRect(ix + 38, iy + 62, 16, 2);
+      ctx.fillRect(ix + 14, iy + 70, 14, 2);
+      ctx.font = 'bold 18px ' + fontStack;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('+50', ix + w / 2 + 1, iy + h / 2 + 1);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText('+50', ix + w / 2, iy + h / 2);
+      ctx.font = 'bold 10px ' + fontStack;
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText('石头', ix + w / 2, iy + h - 16);
     } else {
-      // 2-10 classic poker pip array
-      const pips = PIP_LAYOUTS[card.rank] || [];
-      const px0 = ix + 15;
-      const py0 = iy + 18;
-      const pw = w - 30;
-      const ph = h - 38;
-      for (let i = 0; i < pips.length; i++) {
-        const px = Math.round(px0 + pips[i][0] * pw - 3.5);
-        const py = Math.round(py0 + pips[i][1] * ph - 3.5);
-        drawSprite(ctx, 'suit_s_' + card.suit, SUIT_SMALL[card.suit], col, px, py, 1);
+      // Top-left rank & mini suit
+      ctx.font = 'bold 14px ' + fontStack;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = col;
+      ctx.fillText(lbl, ix + (lbl === '10' ? 4 : 6), iy + 4);
+      drawSprite(ctx, 'suit_s_' + card.suit, SUIT_SMALL[card.suit], col, ix + 6, iy + 20, 1);
+
+      // Bottom-right rank
+      ctx.font = 'bold 12px ' + fontStack;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = col;
+      ctx.fillText(lbl, ix + w - 5, iy + h - 5);
+
+      // Center artwork by rank category
+      if (card.rank === 14) {
+        drawSprite(ctx, 'suit_ace_' + card.suit + '_' + (highContrast ? '4' : '2'), SUIT_LARGE[card.suit], shades, ix + Math.round((w - 26) / 2), iy + Math.round((h - 26) / 2) + 2, 2);
+      } else if (card.rank >= 11 && card.rank <= 13) {
+        const fx = ix + 14;
+        const fy = iy + 22;
+        const fw = w - 28;
+        const fh = h - 40;
+        ctx.fillStyle = o.debuffed ? '#949ca8' : '#efe7d6';
+        ctx.fillRect(fx, fy, fw, fh);
+        ctx.fillStyle = '#cbbda3';
+        ctx.fillRect(fx, fy, fw, 1);
+        ctx.fillRect(fx, fy + fh - 1, fw, 1);
+        ctx.fillRect(fx, fy, 1, fh);
+        ctx.fillRect(fx + fw - 1, fy, 1, fh);
+
+        const royalKey = card.rank === 11 ? 'J' : card.rank === 12 ? 'Q' : 'K';
+        const royalPal = {
+          o: '#151a28',
+          g: '#f59e0b',
+          h: '#fef08a',
+          s: '#fbd3a8',
+          e: '#1e293b',
+          p: col,
+          q: shades.h,
+          w: '#ffffff'
+        };
+        drawSprite(
+          ctx,
+          'royal_' + royalKey + '_' + card.suit + '_' + (highContrast ? '4' : '2'),
+          ROYAL_PORTRAITS[royalKey],
+          royalPal,
+          ix + Math.round((w - 32) / 2),
+          iy + Math.round((h - 40) / 2) + 2,
+          2
+        );
+      } else {
+        const pips = PIP_LAYOUTS[card.rank] || [];
+        const px0 = ix + 15;
+        const py0 = iy + 18;
+        const pw = w - 30;
+        const ph = h - 38;
+        for (let i = 0; i < pips.length; i++) {
+          const px = Math.round(px0 + pips[i][0] * pw - 3.5);
+          const py = Math.round(py0 + pips[i][1] * ph - 3.5);
+          drawSprite(ctx, 'suit_s_' + card.suit, SUIT_SMALL[card.suit], col, px, py, 1);
+        }
       }
     }
 
-    // Scoring preview golden corner pip badge
-    if (o.scoringHint && !o.debuffed) {
+    // Edition sheen overlay (foil / holo / poly)
+    if (card.edition && PJ.ART.drawEditionOverlay) {
+      PJ.ART.drawEditionOverlay(ctx, card.edition, ix, iy, w, h, o.time || 0, o.reducedMotion);
+    }
+
+    // Wax Seal stamp on top-right
+    if (card.seal && PJ.ART.drawWaxSeal) {
+      PJ.ART.drawWaxSeal(ctx, card.seal, ix + w - 15, iy + 4);
+    } else if (o.scoringHint && !o.debuffed) {
       ctx.fillStyle = '#ffd166';
       ctx.fillRect(ix + w - 12, iy + 6, 6, 6);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(ix + w - 10, iy + 8, 2, 2);
+    }
+
+    // Enhancement / Hiker micro-tag at bottom-left
+    if (enh && !isStone) {
+      const eDef = PJ.DATA.ENHANCEMENTS && PJ.DATA.ENHANCEMENTS[enh];
+      if (eDef) {
+        ctx.fillStyle = 'rgba(12, 18, 30, 0.82)';
+        ctx.fillRect(ix + 4, iy + h - 18, 26, 12);
+        ctx.font = 'bold 9px ' + fontStack;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = eDef.color;
+        ctx.fillText(eDef.short, ix + 17, iy + h - 12);
+      }
+    } else if (card.extraChips > 0) {
+      ctx.fillStyle = 'rgba(29, 91, 191, 0.9)';
+      ctx.fillRect(ix + 4, iy + h - 18, 28, 12);
+      ctx.font = 'bold 9px ' + fontStack;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('+' + card.extraChips, ix + 18, iy + h - 12);
     }
 
     // Debuffed overlay (chain crosshatch + crisp crimson X without hiding rank completely)
@@ -1565,15 +1655,22 @@
     }
     ctx.clip();
 
-    // Textured thematic background
-    drawCardPattern(ctx, art.pattern, ix + 2, iy + 2, w - 4, drawH - 4, art.bg, art.bg2);
+    // Textured thematic background (Negative edition shifts to obsidian-violet)
+    const bg1 = o.edition === 'negative' ? '#12081f' : art.bg;
+    const bg2 = o.edition === 'negative' ? '#23103b' : art.bg2;
+    drawCardPattern(ctx, art.pattern, ix + 2, iy + 2, w - 4, drawH - 4, bg1, bg2);
 
     // Subtle dark vignette at bottom for crisp nameplate legibility
     ctx.fillStyle = 'rgba(8, 12, 22, 0.62)';
     ctx.fillRect(ix + 2, iy + drawH - 24, w - 4, 22);
 
+    // Edition overlay (foil / holo / poly / negative)
+    if (o.edition && PJ.ART.drawEditionOverlay) {
+      PJ.ART.drawEditionOverlay(ctx, o.edition, ix, iy, w, drawH, time, o.reducedMotion);
+    }
+
     // Uncommon sheen / Rare holo rainbow foil sweep (disabled under reduced motion)
-    if (!o.reducedMotion && (def.rarity === 'uncommon' || def.rarity === 'rare')) {
+    if (!o.reducedMotion && !o.edition && (def.rarity === 'uncommon' || def.rarity === 'rare')) {
       const cycle = ((time * (def.rarity === 'rare' ? 0.55 : 0.35) + (ix * 0.013)) % 2.4);
       if (cycle < 1.1) {
         const sx = ix - 24 + cycle * (w + 48);
@@ -1620,6 +1717,30 @@
     ctx.fillText(def.short, ix + w / 2 + 1, nameY + 1);
     ctx.fillStyle = '#f8fafc';
     ctx.fillText(def.short, ix + w / 2, nameY);
+
+    // Live scaling badge (e.g. "×1.4" / "+12倍")
+    if (o.liveBadge) {
+      ctx.fillStyle = 'rgba(9, 13, 24, 0.86)';
+      ctx.fillRect(ix + 4, iy + 4, w - 18, 13);
+      ctx.font = 'bold 9px ' + fontStack;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText(o.liveBadge, ix + 7, iy + 11);
+    }
+
+    // Edition badge if no liveBadge or below it
+    if (o.edition && PJ.DATA.EDITIONS && PJ.DATA.EDITIONS[o.edition]) {
+      const ed = PJ.DATA.EDITIONS[o.edition];
+      const ey = o.liveBadge ? iy + 18 : iy + 4;
+      ctx.fillStyle = 'rgba(9, 13, 24, 0.88)';
+      ctx.fillRect(ix + 4, ey, 26, 12);
+      ctx.font = 'bold 9px ' + fontStack;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = ed.color;
+      ctx.fillText(ed.name, ix + 17, ey + 6);
+    }
 
     // Flash overlay on trigger
     if (o.flash && o.flash > 0) {

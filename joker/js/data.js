@@ -56,6 +56,15 @@
     return rank;
   }
 
+  function cardHasSuit(card, suit) {
+    if (!card || card.enhancement === 'stone') return false;
+    return card.enhancement === 'wild' || card.suit === suit;
+  }
+
+  function isRankCard(card) {
+    return !!card && card.enhancement !== 'stone';
+  }
+
   const JOKERS = [
     {
       id: 'joker',
@@ -73,7 +82,7 @@
       desc: '每张计分方片牌 +3 倍率',
       rarity: 'common',
       cost: 5,
-      onCard(ctx, card) { return card.suit === 'D' ? { mult: 3 } : null; }
+      onCard(ctx, card) { return cardHasSuit(card, 'D') ? { mult: 3 } : null; }
     },
     {
       id: 'lusty',
@@ -82,7 +91,7 @@
       desc: '每张计分红桃牌 +3 倍率',
       rarity: 'common',
       cost: 5,
-      onCard(ctx, card) { return card.suit === 'H' ? { mult: 3 } : null; }
+      onCard(ctx, card) { return cardHasSuit(card, 'H') ? { mult: 3 } : null; }
     },
     {
       id: 'wrathful',
@@ -91,7 +100,7 @@
       desc: '每张计分黑桃牌 +3 倍率',
       rarity: 'common',
       cost: 5,
-      onCard(ctx, card) { return card.suit === 'S' ? { mult: 3 } : null; }
+      onCard(ctx, card) { return cardHasSuit(card, 'S') ? { mult: 3 } : null; }
     },
     {
       id: 'gluttonous',
@@ -100,7 +109,7 @@
       desc: '每张计分梅花牌 +3 倍率',
       rarity: 'common',
       cost: 5,
-      onCard(ctx, card) { return card.suit === 'C' ? { mult: 3 } : null; }
+      onCard(ctx, card) { return cardHasSuit(card, 'C') ? { mult: 3 } : null; }
     },
     {
       id: 'jolly',
@@ -190,7 +199,7 @@
       desc: '每张计分人头牌(J/Q/K) +30 筹码',
       rarity: 'common',
       cost: 4,
-      onCard(ctx, card) { return FACE_RANKS.has(card.rank) ? { chips: 30 } : null; }
+      onCard(ctx, card) { return isRankCard(card) && FACE_RANKS.has(card.rank) ? { chips: 30 } : null; }
     },
     {
       id: 'even',
@@ -199,7 +208,7 @@
       desc: '每张计分偶数牌(2/4/6/8/10) +4 倍率',
       rarity: 'common',
       cost: 4,
-      onCard(ctx, card) { return EVEN_RANKS.has(card.rank) ? { mult: 4 } : null; }
+      onCard(ctx, card) { return isRankCard(card) && EVEN_RANKS.has(card.rank) ? { mult: 4 } : null; }
     },
     {
       id: 'odd',
@@ -208,7 +217,7 @@
       desc: '每张计分奇数牌(A/3/5/7/9) +31 筹码',
       rarity: 'common',
       cost: 4,
-      onCard(ctx, card) { return ODD_RANKS.has(card.rank) ? { chips: 31 } : null; }
+      onCard(ctx, card) { return isRankCard(card) && ODD_RANKS.has(card.rank) ? { chips: 31 } : null; }
     },
     {
       id: 'scholar',
@@ -217,7 +226,7 @@
       desc: '每张计分 A +20 筹码和 +4 倍率',
       rarity: 'common',
       cost: 4,
-      onCard(ctx, card) { return card.rank === 14 ? { chips: 20, mult: 4 } : null; }
+      onCard(ctx, card) { return isRankCard(card) && card.rank === 14 ? { chips: 20, mult: 4 } : null; }
     },
     {
       id: 'fib',
@@ -226,7 +235,7 @@
       desc: '每张计分 A/2/3/5/8 +8 倍率',
       rarity: 'uncommon',
       cost: 8,
-      onCard(ctx, card) { return FIB_RANKS.has(card.rank) ? { mult: 8 } : null; }
+      onCard(ctx, card) { return isRankCard(card) && FIB_RANKS.has(card.rank) ? { mult: 8 } : null; }
     },
     {
       id: 'abstract',
