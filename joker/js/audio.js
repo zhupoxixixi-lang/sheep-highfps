@@ -389,10 +389,31 @@
       const freq = Math.min(1480, 460 + (step || 0) * 65);
       tone(freq, 0.075, 0.055, 'square', 0, true);
     },
-    xmult() {
-      tone(587, 0.07, 0.065, 'sawtooth', 0, true);
-      tone(880, 0.11, 0.065, 'square', 0.055, true);
-      tone(1175, 0.13, 0.055, 'square', 0.11, true);
+    xmult(step) {
+      const semi = Math.min(12, Math.max(0, step || 0));
+      const mult = Math.pow(2, semi / 12);
+      tone(Math.round(587 * mult), 0.07, 0.062, 'sawtooth', 0, true);
+      tone(Math.round(880 * mult), 0.10, 0.062, 'square', 0.052, true);
+      tone(Math.round(1175 * mult), 0.12, 0.052, 'square', 0.104, true);
+    },
+    nope() {
+      tone(340, 0.075, 0.055, 'sawtooth', 0, true);
+      tone(220, 0.14, 0.055, 'triangle', 0.07, true);
+    },
+    bossIntro() {
+      tone(146.8, 0.18, 0.065, 'sawtooth', 0, true);
+      tone(138.6, 0.24, 0.07, 'sawtooth', 0.14, true);
+      tone(220.0, 0.22, 0.045, 'triangle', 0.14, true);
+    },
+    cashRow(idx) {
+      const f = Math.min(1560, 660 + (idx || 0) * 110);
+      tone(f, 0.05, 0.042, 'square', 0, true);
+      tone(Math.round(f * 1.25), 0.07, 0.036, 'triangle', 0.035, true);
+    },
+    plasma() {
+      tone(440, 0.09, 0.05, 'sine', 0, true);
+      tone(659, 0.11, 0.05, 'triangle', 0.04, true);
+      tone(988, 0.15, 0.052, 'sine', 0.09, true);
     },
     buy() {
       tone(523, 0.06, 0.05, 'square', 0, true);

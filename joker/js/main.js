@@ -300,6 +300,9 @@
 
     if (renderer.ui.drag) {
       const drag = renderer.ui.drag;
+      const vx = pt.x - (drag.lastPx !== undefined ? drag.lastPx : pt.x);
+      drag.lastPx = pt.x;
+      drag.tilt = Math.max(-0.24, Math.min(0.24, (drag.tilt || 0) * 0.55 + vx * 0.016));
       drag.x = pt.x - drag.offsetX;
       drag.y = pt.y - drag.offsetY;
       const prevDrop = drag.dropIndex;
@@ -347,6 +350,8 @@
             pointerId: e.pointerId,
             x: pt.x - offsetX,
             y: pt.y - offsetY,
+            lastPx: pt.x,
+            tilt: 0,
             offsetX,
             offsetY,
             dropIndex: target.toIndex,
@@ -401,8 +406,13 @@
     const pt = toLogical(e.clientX, e.clientY);
     const dist = Math.hypot(pt.x - p.startX, pt.y - p.startY);
     const maxClickDrift = p.isTouch ? 18 : 14;
-    if (p.hit && p.hit.enabled && typeof p.hit.onClick === 'function' && dist <= maxClickDrift) {
-      p.hit.onClick();
+    if (p.hit && p.hit.enabled && dist <= maxClickDrift) {
+      if (p.isTouch && p.hit.tapPreview && p.hit.tooltip) {
+        renderer.ui.touchTooltip = { x: pt.x, y: pt.y, tooltip: p.hit.tooltip, pinned: true };
+        if (PJ.AUDIO && PJ.AUDIO.select) PJ.AUDIO.select(true);
+      } else if (typeof p.hit.onClick === 'function') {
+        p.hit.onClick();
+      }
     }
     if (p.isTouch) {
       // Clear phantom hover on touch devices after tap completes

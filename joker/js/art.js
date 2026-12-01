@@ -1338,9 +1338,21 @@
     return { X: base, h: '#64748b', d: '#0f172a' };
   }
 
-  function drawCardBack(ctx, x, y, w, h) {
+  const DECK_BACK_STYLES = {
+    red:       { pattern: 'check',     bg1: '#8c1d28', bg2: '#b82534', frame: '#ffd166', center: '#fca5a5', core: '#ffffff' },
+    blue:      { pattern: 'diamond',   bg1: '#1d3557', bg2: '#2563eb', frame: '#93c5fd', center: '#ffd166', core: '#faf5eb' },
+    yellow:    { pattern: 'stripe',    bg1: '#92400e', bg2: '#d97706', frame: '#fef08a', center: '#fde047', core: '#fffbeb' },
+    black:     { pattern: 'diag',      bg1: '#111827', bg2: '#273244', frame: '#cbd5e1', center: '#f59e0b', core: '#fef08a' },
+    checkered: { pattern: 'check',     bg1: '#1e1b2e', bg2: '#991b1b', frame: '#f8fafc', center: '#e63946', core: '#faf5eb' },
+    ghost:     { pattern: 'starfield', bg1: '#0b2b3b', bg2: '#155e75', frame: '#67e8f9', center: '#a5f3fc', core: '#ffffff' },
+    abandoned: { pattern: 'dots',      bg1: '#431407', bg2: '#7c2d12', frame: '#fdba74', center: '#f97316', core: '#ffedd5' },
+    plasma:    { pattern: 'starfield', bg1: '#3b0764', bg2: '#7e22ce', frame: '#f0abfc', center: '#38bdf8', core: '#ffffff' }
+  };
+
+  function drawCardBack(ctx, x, y, w, h, deckId) {
     const ix = Math.round(x);
     const iy = Math.round(y);
+    const st = (deckId && DECK_BACK_STYLES[deckId]) || DECK_BACK_STYLES.blue;
     // Drop shadow
     ctx.fillStyle = 'rgba(5, 8, 16, 0.52)';
     ctx.fillRect(ix + 3, iy + 5, w, h);
@@ -1358,25 +1370,29 @@
     ctx.fillRect(ix, iy + 2, 2, h - 4);
     ctx.fillRect(ix + w - 2, iy + 2, 2, h - 4);
 
-    // Inner crimson-indigo pattern
-    drawCardPattern(ctx, 'diamond', ix + 6, iy + 6, w - 12, h - 12, '#1d3557', '#2b4c7e');
+    // Inner themed deck pattern
+    drawCardPattern(ctx, st.pattern, ix + 6, iy + 6, w - 12, h - 12, st.bg1, st.bg2);
 
-    // Gold inner frame
-    ctx.fillStyle = '#ffd166';
+    // Inner accent frame
+    ctx.fillStyle = st.frame;
     ctx.fillRect(ix + 6, iy + 6, w - 12, 2);
     ctx.fillRect(ix + 6, iy + h - 8, w - 12, 2);
     ctx.fillRect(ix + 6, iy + 6, 2, h - 12);
     ctx.fillRect(ix + w - 8, iy + 6, 2, h - 12);
 
-    // Center crimson diamond emblem
+    // Center geometric emblem
     const cx = ix + Math.round(w / 2);
     const cy = iy + Math.round(h / 2);
-    ctx.fillStyle = '#e63946';
-    ctx.fillRect(cx - 8, cy - 8, 16, 16);
-    ctx.fillStyle = '#ffd166';
-    ctx.fillRect(cx - 4, cy - 4, 8, 8);
-    ctx.fillStyle = '#faf5eb';
-    ctx.fillRect(cx - 2, cy - 2, 4, 4);
+    const r = Math.min(8, Math.floor(Math.min(w, h) * 0.17));
+    ctx.fillStyle = '#090c12';
+    ctx.fillRect(cx - r - 1, cy - r - 1, r * 2 + 2, r * 2 + 2);
+    ctx.fillStyle = st.center;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    const r2 = Math.max(2, Math.floor(r * 0.5));
+    ctx.fillStyle = st.frame;
+    ctx.fillRect(cx - r2, cy - r2, r2 * 2, r2 * 2);
+    ctx.fillStyle = st.core;
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
   }
 
   function drawPlayingCard(ctx, card, x, y, w, h, opts) {
@@ -1396,10 +1412,15 @@
     ctx.fillStyle = P.paperShadow;
     ctx.fillRect(ix + 3, iy + lift + 2, w - 2, h - 2);
 
-    // Subtle golden glow behind card if scoring preview or selected
-    if (o.scoringHint) {
-      ctx.fillStyle = 'rgba(255, 209, 102, 0.28)';
-      ctx.fillRect(ix - 3, iy - 3, w + 6, h + 6);
+    // Luminous golden outer halo behind scoring cards (works even when card has a Wax Seal!)
+    if (o.scoringHint && !o.debuffed) {
+      ctx.fillStyle = 'rgba(255, 209, 102, 0.36)';
+      ctx.fillRect(ix - 4, iy - 4, w + 8, h + 8);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
+      ctx.fillRect(ix - 2, iy - 2, w + 4, 2);
+      ctx.fillRect(ix - 2, iy + h, w + 4, 2);
+      ctx.fillRect(ix - 2, iy, 2, h);
+      ctx.fillRect(ix + w, iy, 2, h);
     }
 
     const enh = card.enhancement || null;
@@ -1558,14 +1579,19 @@
       PJ.ART.drawEditionOverlay(ctx, card.edition, ix, iy, w, h, o.time || 0, o.reducedMotion);
     }
 
-    // Wax Seal stamp on top-right
+    // Wax Seal stamp on top-right; scoring indicator stays visible even when Wax Seal is present!
     if (card.seal && PJ.ART.drawWaxSeal) {
       PJ.ART.drawWaxSeal(ctx, card.seal, ix + w - 15, iy + 4);
-    } else if (o.scoringHint && !o.debuffed) {
+    }
+    if (o.scoringHint && !o.debuffed) {
+      const pipX = card.seal ? ix + Math.round(w / 2) - 3 : ix + w - 12;
+      const pipY = iy + 5;
+      ctx.fillStyle = '#090c12';
+      ctx.fillRect(pipX - 1, pipY - 1, 8, 8);
       ctx.fillStyle = '#ffd166';
-      ctx.fillRect(ix + w - 12, iy + 6, 6, 6);
+      ctx.fillRect(pipX, pipY, 6, 6);
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(ix + w - 10, iy + 8, 2, 2);
+      ctx.fillRect(pipX + 2, pipY + 2, 2, 2);
     }
 
     // Enhancement / Hiker micro-tag at bottom-left
@@ -1632,6 +1658,34 @@
     // Shadow
     ctx.fillStyle = 'rgba(6, 10, 18, 0.56)';
     ctx.fillRect(ix + 3, iy + 5, w, drawH);
+
+    // Amber Acorn Boss face-down joker card back (hides identity while preserving drag/order gameplay)
+    if (o.faceDown) {
+      drawCardPattern(ctx, 'diamond', ix + 2, iy + 2, w - 4, h - 4, '#2d1a0b', '#4a2b10');
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(ix + 6, iy + 6, w - 12, 2);
+      ctx.fillRect(ix + 6, iy + h - 8, w - 12, 2);
+      ctx.fillRect(ix + 6, iy + 6, 2, h - 12);
+      ctx.fillRect(ix + w - 8, iy + 6, 2, h - 12);
+      ctx.fillStyle = 'rgba(12, 8, 4, 0.72)';
+      ctx.fillRect(ix + Math.round(w / 2) - 14, iy + Math.round(h / 2) - 16, 28, 32);
+      ctx.font = 'bold 24px ' + fontStack;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText('?', ix + w / 2, iy + h / 2 + 1);
+      const bCol = o.selected ? '#ffd166' : o.hovered ? '#7dd3fc' : '#d97706';
+      ctx.fillStyle = bCol;
+      ctx.fillRect(ix + 2, iy, w - 4, 2);
+      ctx.fillRect(ix + 2, iy + h - 2, w - 4, 2);
+      ctx.fillRect(ix, iy + 2, 2, h - 4);
+      ctx.fillRect(ix + w - 2, iy + 2, 2, h - 4);
+      if (o.flash && o.flash > 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, ' + Math.min(0.85, o.flash) + ')';
+        ctx.fillRect(ix, iy, w, h);
+      }
+      return;
+    }
 
     // Outer card clip for half-joker jagged torn bottom or standard cut-corner
     ctx.save();
@@ -1729,11 +1783,11 @@
       ctx.fillText(o.liveBadge, ix + 7, iy + 11);
     }
 
-    // Edition badge if no liveBadge or below it
+    // Edition badge: sits cleanly above nameplate when liveBadge occupies top-left (zero sprite forehead clutter!)
     if (o.edition && PJ.DATA.EDITIONS && PJ.DATA.EDITIONS[o.edition]) {
       const ed = PJ.DATA.EDITIONS[o.edition];
-      const ey = o.liveBadge ? iy + 18 : iy + 4;
-      ctx.fillStyle = 'rgba(9, 13, 24, 0.88)';
+      const ey = o.liveBadge ? iy + drawH - 36 : iy + 4;
+      ctx.fillStyle = 'rgba(9, 13, 24, 0.9)';
       ctx.fillRect(ix + 4, ey, 26, 12);
       ctx.font = 'bold 9px ' + fontStack;
       ctx.textAlign = 'center';

@@ -52,9 +52,9 @@ function validateBitmap(name, rows, expectedW, expectedH, paletteKeys) {
   }
 }
 
-test('全部 62 张小丑牌拥有唯一 16x16 像素矩阵且调色板无缺失', () => {
+test('全部 68 张小丑牌拥有唯一 16x16 像素矩阵且调色板无缺失', () => {
   const seen = new Set();
-  assert.strictEqual(D.JOKERS.length, 62);
+  assert.strictEqual(D.JOKERS.length, 68);
   D.JOKERS.forEach((j) => {
     const art = A.JOKER_ART[j.id];
     assert.ok(art, `Missing JOKER_ART for ${j.id}`);
@@ -78,8 +78,8 @@ test('全部 12 颗星球牌 (含 3 隐藏星球) 拥有唯一 16x16 像素矩�
   });
 });
 
-test('全部 18 塔罗 + 11 幻灵 + 20 优惠券 + 8 牌组徽章 (14x14) 与 5 卡包 (16x16) / 10 标签 (12x12) 像素矩阵唯一对齐', () => {
-  assert.strictEqual(D.TAROTS.length, 18);
+test('全部 19 塔罗 + 11 幻灵 + 20 优惠券 + 8 牌组徽章 (14x14) 与 5 卡包 (16x16) / 10 标签 (12x12) 像素矩阵唯一对齐', () => {
+  assert.strictEqual(D.TAROTS.length, 19);
   assert.strictEqual(D.SPECTRALS.length, 11);
   assert.strictEqual(D.VOUCHERS.length, 20);
   assert.strictEqual(D.DECKS.length, 8);
@@ -102,8 +102,8 @@ test('全部 18 塔罗 + 11 幻灵 + 20 优惠券 + 8 牌组徽章 (14x14) 与 5
   checkSet('tag', D.SKIP_TAGS, A.TAG_ART, 12, 12);
 });
 
-test('大小盲注与全部 16 个 Boss 拥有唯一 14x14 像素徽章，花色与皇家肖像对齐', () => {
-  assert.strictEqual(D.BOSSES.length, 16);
+test('大小盲注与全部 19 个 Boss 拥有唯一 14x14 像素徽章，花色与皇家肖像对齐', () => {
+  assert.strictEqual(D.BOSSES.length, 19);
   const keys = ['small', 'big'].concat(D.BOSSES.map((b) => b.id));
   const seen = new Set();
   keys.forEach((k) => {

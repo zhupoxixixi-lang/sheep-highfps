@@ -188,7 +188,8 @@ test('优惠券 + 补充包开包 + 跳过盲注标签全流转', () => {
   assert.strictEqual(g.blindIdx, 2);
   assert.ok(g.activeTags.includes('rare_tag'));
 
-  // Force Boss win with Investment Tag queued
+  // Force Boss win with Investment Tag queued (pin deterministic non-exactFive boss)
+  g.anteBossId = 'heart_wall';
   g.activeTags.push('investment_tag');
   g.api.startBlind(2);
   for (let i = 0; i < 40; i++) g.api.update(0.05, 0.05);

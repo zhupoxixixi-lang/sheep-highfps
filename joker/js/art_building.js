@@ -1959,10 +1959,28 @@
     ctx.fillStyle = art.accent;
     ctx.fillText(def ? def.short : packId, ix + w / 2, iy + h - 15);
 
-    const bCol = o.hovered ? '#ffd166' : art.accent;
+    const bCol = o.hovered ? '#ffd166' : o.tier === 'mega' ? '#f0abfc' : o.tier === 'jumbo' ? '#ffd166' : art.accent;
     ctx.fillStyle = bCol;
     ctx.fillRect(ix, iy + 6, 2, h - 12);
     ctx.fillRect(ix + w - 2, iy + 6, 2, h - 12);
+
+    if (o.tier === 'jumbo' || o.tier === 'mega') {
+      const isMega = o.tier === 'mega';
+      const rw = 24;
+      const rh = 11;
+      const rx = ix + w - rw - 2;
+      const ry = iy + 7;
+      ctx.fillStyle = isMega ? '#581c87' : '#78350f';
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = isMega ? '#f0abfc' : '#ffd166';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+      ctx.font = 'bold 8px ' + fontStack;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isMega ? '#f5d0fe' : '#fef08a';
+      ctx.fillText(isMega ? '巨型' : '大包', rx + rw / 2, ry + rh / 2 + 0.5);
+    }
   }
 
   function drawVoucherCard(ctx, voucherId, x, y, w, h, opts) {

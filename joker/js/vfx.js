@@ -1,7 +1,7 @@
 (function () {
   const PJ = (globalThis.PJ = globalThis.PJ || {});
 
-  const MAX_PARTICLES = 180;
+  const MAX_PARTICLES = 240;
   // WCAG 2.3.1: strictly <= 3 flashes per second (min 350ms interval between screen flashes)
   const MIN_FLASH_INTERVAL = 0.35;
 
@@ -49,6 +49,8 @@
     const vfx = {
       particles: [],
       flyCards: [],
+      ghostCards: [],
+      arcs: [],
       shakeAmp: 0,
       shakeDur: 0,
       shakeT: 0,
@@ -79,6 +81,7 @@
       // On-fire intensity (0..1)
       onFire: false,
       onFireLevel: 0,
+      onFirePower: 1,
       // Swirl felt background state
       swirlCanvas: null,
       swirlCtx: null,
@@ -250,13 +253,13 @@
   function flyCoins(vfx, fromX, fromY, toX, toY, count) {
     const n = Math.min(14, Math.max(3, count || 6));
     for (let i = 0; i < n; i++) {
-      const delay = i * 0.045;
-      const midX = (fromX + toX) * 0.5 + (Math.random() - 0.5) * 90;
-      const midY = Math.min(fromY, toY) - 45 - Math.random() * 55;
+      const delay = i * 0.04;
+      const midX = (fromX + toX) * 0.5 + (Math.random() - 0.5) * 84;
+      const midY = Math.min(fromY, toY) - 42 - Math.random() * 48;
       pushParticle(vfx, {
         kind: 'coin',
-        fromX: fromX + (Math.random() - 0.5) * 28,
-        fromY: fromY + (Math.random() - 0.5) * 18,
+        fromX: fromX + (Math.random() - 0.5) * 26,
+        fromY: fromY + (Math.random() - 0.5) * 16,
         ctrlX: midX,
         ctrlY: midY,
         toX,
@@ -264,12 +267,206 @@
         x: fromX,
         y: fromY,
         t: -delay,
-        dur: 0.42 + Math.random() * 0.14,
-        life: 0.8 + delay,
-        maxLife: 0.8 + delay,
+        dur: 0.4 + Math.random() * 0.12,
+        life: 0.78 + delay,
+        maxLife: 0.78 + delay,
+        phase: i * 1.1,
         size: 6
       });
     }
+    // Crisp gold burst ring right at the money anchor (renders cleanly on top of moneyBox!)
+    pushParticle(vfx, {
+      kind: 'ring',
+      x: toX,
+      y: toY,
+      r: 8,
+      maxR: 34,
+      color: '#ffd166',
+      color2: '#fef08a',
+      life: 0.3,
+      maxLife: 0.3
+    });
+  }
+
+  function shootEnergy(vfx, fromX, fromY, toX, toY, color, bumpKey) {
+    if (!vfx) return;
+    const midX = (fromX + toX) * 0.5 + (Math.random() - 0.5) * 56;
+    const midY = Math.min(fromY, toY) - 24 - Math.random() * 34;
+    pushParticle(vfx, {
+      kind: 'bolt',
+      fromX,
+      fromY,
+      ctrlX: midX,
+      ctrlY: midY,
+      toX,
+      toY,
+      x: fromX,
+      y: fromY,
+      t: 0,
+      dur: 0.24,
+      life: 0.28,
+      maxLife: 0.28,
+      color: color || '#38bdf8',
+      bumpKey: bumpKey || null,
+      trail: []
+    });
+  }
+
+  function burstGlass(vfx, x, y) {
+    if (!vfx) return;
+    const cols = ['#e0f2fe', '#7dd3fc', '#bae6fd', '#ffffff'];
+    for (let i = 0; i < 16; i++) {
+      const ang = (Math.PI * 2 * i) / 16 + (Math.random() - 0.5) * 0.35;
+      const spd = 65 + Math.random() * 140;
+      pushParticle(vfx, {
+        kind: 'shard',
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 32,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 45,
+        ax: 0,
+        ay: 260,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 14,
+        size: 4 + Math.random() * 5,
+        color: cols[i % cols.length],
+        life: 0.45 + Math.random() * 0.3,
+        maxLife: 0.75
+      });
+    }
+    pushParticle(vfx, {
+      kind: 'ring',
+      x,
+      y,
+      r: 8,
+      maxR: 52,
+      color: '#bae6fd',
+      color2: '#ffffff',
+      life: 0.26,
+      maxLife: 0.26
+    });
+  }
+
+  function burstPoof(vfx, x, y, color) {
+    if (!vfx) return;
+    const cols = color ? [color, '#cbd5e1', '#94a3b8'] : ['#e2e8f0', '#94a3b8', '#64748b'];
+    for (let i = 0; i < 12; i++) {
+      const ang = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.4;
+      const spd = 28 + Math.random() * 64;
+      pushParticle(vfx, {
+        kind: 'pixel',
+        x: x + (Math.random() - 0.5) * 18,
+        y: y + (Math.random() - 0.5) * 18,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 14,
+        ax: 0,
+        ay: -25,
+        size: 5 + (i % 3) * 2,
+        color: cols[i % cols.length],
+        life: 0.28 + Math.random() * 0.2,
+        maxLife: 0.48
+      });
+    }
+  }
+
+  function burstWinConfetti(vfx, cx, cy, spanW) {
+    if (!vfx) return;
+    const cols = ['#ffd166', '#38bdf8', '#fb7185', '#4ade80', '#c084fc', '#faf5eb'];
+    const w = spanW || 280;
+    for (let i = 0; i < 36; i++) {
+      const px = cx + (Math.random() - 0.5) * w;
+      const py = cy + (Math.random() - 0.5) * 56;
+      pushParticle(vfx, {
+        kind: i % 4 === 0 ? 'star' : 'confetti',
+        x: px,
+        y: py,
+        vx: (Math.random() - 0.5) * 150,
+        vy: -90 - Math.random() * 140,
+        ax: 0,
+        ay: 230,
+        rot: Math.random() * Math.PI,
+        vRot: (Math.random() - 0.5) * 11,
+        size: 4 + (i % 3),
+        color: cols[i % cols.length],
+        life: 0.72 + Math.random() * 0.42,
+        maxLife: 1.14
+      });
+    }
+    pushParticle(vfx, {
+      kind: 'ring',
+      x: cx,
+      y: cy,
+      r: 12,
+      maxR: 96,
+      color: '#ffd166',
+      color2: '#4ade80',
+      life: 0.42,
+      maxLife: 0.42
+    });
+  }
+
+  function burstBossSigil(vfx, x, y, color) {
+    if (!vfx) return;
+    const col = color || '#ef4444';
+    pushParticle(vfx, {
+      kind: 'diamond',
+      x,
+      y,
+      r: 14,
+      maxR: 112,
+      color: col,
+      color2: '#ffd166',
+      life: 0.52,
+      maxLife: 0.52
+    });
+    for (let i = 0; i < 16; i++) {
+      const ang = (Math.PI * 2 * i) / 16;
+      const spd = 60 + Math.random() * 80;
+      pushParticle(vfx, {
+        kind: 'pixel',
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        ax: 0,
+        ay: 0,
+        size: 4,
+        color: i % 2 === 0 ? col : '#fda4af',
+        life: 0.4 + Math.random() * 0.2,
+        maxLife: 0.6
+      });
+    }
+  }
+
+  function plasmaArc(vfx, x1, y1, x2, y2) {
+    if (!vfx) return;
+    vfx.arcs.push({ x1, y1, x2, y2, t: 0, dur: 0.4, color: '#e879f9' });
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    pushParticle(vfx, {
+      kind: 'diamond',
+      x: mx,
+      y: my,
+      r: 6,
+      maxR: 48,
+      color: '#e879f9',
+      color2: '#38bdf8',
+      life: 0.36,
+      maxLife: 0.36
+    });
+  }
+
+  function addGhostCard(vfx, card, fromX, fromY, toX, toY) {
+    if (!vfx || !card) return;
+    vfx.ghostCards.push({
+      card: Object.assign({}, card),
+      fromX,
+      fromY,
+      toX,
+      toY,
+      t: 0,
+      dur: 0.34
+    });
   }
 
   function addFlyCard(vfx, jokerId, fromX, fromY, toX, toY) {
@@ -478,26 +675,29 @@
       renderSwirlFrame(vfx);
     }
 
-    // Ambient sparks on fire
-    if (vfx.onFire && !reduced && Math.random() < realDt * 18) {
-      const PS = PJ.LAYOUT && PJ.LAYOUT.PLAYED_STAGE;
-      const leftX = PS ? PS.x + 8 : 248;
-      const rightX = PS ? PS.x + PS.w - 8 : 936;
-      const baseY = PS ? PS.y + PS.h - 20 : 280;
-      const side = Math.random() < 0.5 ? leftX : rightX;
-      pushParticle(vfx, {
-        kind: 'pixel',
-        x: side + (Math.random() - 0.5) * 32,
-        y: baseY + Math.random() * 60,
-        vx: (Math.random() - 0.5) * 28,
-        vy: -55 - Math.random() * 60,
-        ax: 0,
-        ay: -15,
-        size: Math.random() < 0.5 ? 3 : 2,
-        color: Math.random() < 0.5 ? '#ffd166' : '#f97316',
-        life: 0.45 + Math.random() * 0.35,
-        maxLife: 0.8
-      });
+    // Subtle ambient embers rising from the burning HUD boxes & warm table edges when onFire
+    if (vfx.onFire && !reduced && Math.random() < realDt * 14) {
+      const chA = PJ.LAYOUT && PJ.LAYOUT.chipsBoxAnchor ? PJ.LAYOUT.chipsBoxAnchor() : null;
+      const muA = PJ.LAYOUT && PJ.LAYOUT.multBoxAnchor ? PJ.LAYOUT.multBoxAnchor() : null;
+      const useChips = Math.random() < 0.45;
+      const anchor = useChips ? chA : muA;
+      if (anchor) {
+        pushParticle(vfx, {
+          kind: 'pixel',
+          x: anchor.x + (Math.random() - 0.5) * 68,
+          y: anchor.y - 16,
+          vx: (Math.random() - 0.5) * 18,
+          vy: -28 - Math.random() * 34,
+          ax: 0,
+          ay: -10,
+          size: Math.random() < 0.45 ? 3 : 2,
+          color: useChips
+            ? (Math.random() < 0.5 ? '#7dd3fc' : '#e0f2fe')
+            : (Math.random() < 0.5 ? '#ffd166' : '#fb7185'),
+          life: 0.34 + Math.random() * 0.24,
+          maxLife: 0.58
+        });
+      }
     }
 
     // Update procedural particles
@@ -519,13 +719,28 @@
         continue;
       }
 
+      if (p.kind === 'bolt') {
+        p.t += pdt;
+        const u = Math.min(1, p.t / p.dur);
+        const inv = 1 - u;
+        p.x = inv * inv * p.fromX + 2 * inv * u * p.ctrlX + u * u * p.toX;
+        p.y = inv * inv * p.fromY + 2 * inv * u * p.ctrlY + u * u * p.toY;
+        p.trail.push({ x: p.x, y: p.y });
+        if (p.trail.length > 6) p.trail.shift();
+        if (u >= 1) {
+          if (p.bumpKey) bump(vfx, p.bumpKey, 0.9);
+          vfx.particles.splice(i, 1);
+        }
+        continue;
+      }
+
       p.life -= pdt;
       if (p.life <= 0) {
         vfx.particles.splice(i, 1);
         continue;
       }
 
-      if (p.kind === 'ring') {
+      if (p.kind === 'ring' || p.kind === 'diamond') {
         const u = 1 - p.life / p.maxLife;
         p.r = 8 + (p.maxR - 8) * (1 - Math.pow(1 - u, 3));
       } else {
@@ -533,6 +748,7 @@
         p.vy += (p.ay || 0) * pdt;
         p.x += p.vx * pdt;
         p.y += p.vy * pdt;
+        if (p.vRot) p.rot = (p.rot || 0) + p.vRot * pdt;
       }
     }
 
@@ -542,6 +758,24 @@
       fc.t += realDt;
       if (fc.t >= fc.dur) {
         vfx.flyCards.splice(i, 1);
+      }
+    }
+
+    // Update Death ghost cards
+    for (let i = vfx.ghostCards.length - 1; i >= 0; i--) {
+      const gc = vfx.ghostCards[i];
+      gc.t += realDt;
+      if (gc.t >= gc.dur) {
+        vfx.ghostCards.splice(i, 1);
+      }
+    }
+
+    // Update Plasma arcs
+    for (let i = vfx.arcs.length - 1; i >= 0; i--) {
+      const a = vfx.arcs[i];
+      a.t += realDt;
+      if (a.t >= a.dur) {
+        vfx.arcs.splice(i, 1);
       }
     }
 
@@ -575,6 +809,45 @@
     ctx.fillRect(0, 0, viewW, viewH);
   }
 
+  // Balatro-native procedural pixel-quantized flames rising directly off Chips (blue) & Mult (red/gold) boxes
+  function drawScoreBoxFlames(ctx, vfx, chipsBox, multBox, time, reducedMotion) {
+    if (!vfx || vfx.onFireLevel <= 0.02 || !chipsBox || !multBox) return;
+    const lvl = Math.min(1.35, vfx.onFireLevel * (vfx.onFirePower || 1));
+    const t = reducedMotion ? 0.8 : (time || vfx.clock || 0);
+    const isP = !!(PJ.LAYOUT && PJ.LAYOUT.isPortrait && PJ.LAYOUT.isPortrait());
+    const maxH = isP ? 17 : 26;
+    const px = 3;
+
+    const drawBoxFlame = (box, cols, seed) => {
+      const bx = Math.round(box.x + 2);
+      const bw = Math.max(12, Math.round(box.w - 4));
+      const baseY = Math.round(box.y + 3);
+      const colsN = Math.floor(bw / px);
+      for (let i = 0; i < colsN; i++) {
+        const u = (i + 0.5) / colsN; // 0..1 across box width
+        const arch = Math.sin(u * Math.PI); // taller in center, tapers cleanly at edges
+        const n1 = 0.5 + 0.5 * fastSin(u * 10.5 + t * 8.2 + seed);
+        const n2 = 0.5 + 0.5 * fastSin(u * 19.0 - t * 12.6 + seed * 1.7);
+        const h = Math.round((0.35 + 0.65 * arch) * (0.45 + 0.35 * n1 + 0.2 * n2) * maxH * lvl);
+        if (h < px) continue;
+        const x = bx + i * px;
+        const steps = Math.ceil(h / px);
+        for (let s = 0; s < steps; s++) {
+          const frac = s / Math.max(1, steps); // 0 bottom -> 1 tip
+          const col = frac < 0.28 ? cols[3] : frac < 0.58 ? cols[2] : frac < 0.84 ? cols[1] : cols[0];
+          ctx.fillStyle = col;
+          ctx.fillRect(x, baseY - (s + 1) * px, px, px);
+        }
+      }
+    };
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.96, vfx.onFireLevel * 0.95);
+    drawBoxFlame(chipsBox, ['#1d4ed8', '#38bdf8', '#7dd3fc', '#f0f9ff'], 1.2);
+    drawBoxFlame(multBox, ['#dc2626', '#f97316', '#ffd166', '#fef9c3'], 4.9);
+    ctx.restore();
+  }
+
   function drawParticles(ctx, vfx) {
     if (!vfx) return;
     for (let i = 0; i < vfx.particles.length; i++) {
@@ -583,12 +856,32 @@
         if (p.t < 0) continue;
         const ix = Math.round(p.x);
         const iy = Math.round(p.y);
+        const spin = Math.abs(Math.cos((p.t * 14) + (p.phase || 0)));
+        const rw = Math.max(2, Math.round(4 * spin));
         ctx.fillStyle = '#090c12';
-        ctx.fillRect(ix - 4, iy - 4, 8, 8);
+        ctx.fillRect(ix - rw - 1, iy - 4, rw * 2 + 2, 8);
         ctx.fillStyle = '#f59e0b';
-        ctx.fillRect(ix - 3, iy - 3, 6, 6);
+        ctx.fillRect(ix - rw, iy - 3, rw * 2, 6);
         ctx.fillStyle = '#fef08a';
-        ctx.fillRect(ix - 2, iy - 2, 3, 3);
+        ctx.fillRect(ix - Math.max(1, rw - 1), iy - 2, Math.max(1, rw), 3);
+        continue;
+      }
+
+      if (p.kind === 'bolt') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < p.trail.length; k++) {
+          const tp = p.trail[k];
+          const frac = (k + 1) / p.trail.length;
+          const sz = k === p.trail.length - 1 ? 5 : 3;
+          ctx.globalAlpha = frac * 0.85;
+          ctx.fillStyle = p.color;
+          ctx.fillRect(Math.round(tp.x - sz / 2), Math.round(tp.y - sz / 2), sz, sz);
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(p.x - 2), Math.round(p.y - 2), 4, 4);
+        ctx.restore();
         continue;
       }
 
@@ -610,6 +903,53 @@
           ctx.arc(Math.round(p.x), Math.round(p.y), Math.round(p.r * 0.72), 0, Math.PI * 2);
           ctx.stroke();
         }
+      } else if (p.kind === 'diamond') {
+        ctx.globalCompositeOperation = 'lighter';
+        const ix = Math.round(p.x);
+        const iy = Math.round(p.y);
+        const r = Math.round(p.r);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(2, Math.round(3 * alpha));
+        ctx.beginPath();
+        ctx.moveTo(ix, iy - r);
+        ctx.lineTo(ix + r, iy);
+        ctx.lineTo(ix, iy + r);
+        ctx.lineTo(ix - r, iy);
+        ctx.closePath();
+        ctx.stroke();
+        if (p.color2) {
+          const r2 = Math.round(r * 0.68);
+          ctx.strokeStyle = p.color2;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(ix, iy - r2);
+          ctx.lineTo(ix + r2, iy);
+          ctx.lineTo(ix, iy + r2);
+          ctx.lineTo(ix - r2, iy);
+          ctx.closePath();
+          ctx.stroke();
+        }
+      } else if (p.kind === 'shard') {
+        ctx.translate(Math.round(p.x), Math.round(p.y));
+        ctx.rotate(p.rot || 0);
+        const s = p.size || 5;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -s);
+        ctx.lineTo(s * 0.75, s * 0.7);
+        ctx.lineTo(-s * 0.6, s * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-1, -Math.round(s * 0.4), 2, 2);
+      } else if (p.kind === 'confetti') {
+        ctx.translate(Math.round(p.x), Math.round(p.y));
+        ctx.rotate(p.rot || 0);
+        const s = p.size || 5;
+        ctx.fillStyle = '#090c12';
+        ctx.fillRect(-Math.round(s / 2) - 1, -3, s + 2, 6);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-Math.round(s / 2), -2, s, 4);
       } else if (p.kind === 'star') {
         ctx.globalCompositeOperation = 'lighter';
         const ix = Math.round(p.x);
@@ -626,6 +966,65 @@
         ctx.fillRect(Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s);
       }
       ctx.restore();
+    }
+  }
+
+  function drawTableEffects(ctx, vfx, time, highContrast) {
+    if (!vfx) return;
+    const L = PJ.LAYOUT;
+    // Death ghost copy slide
+    if (vfx.ghostCards && vfx.ghostCards.length > 0 && PJ.ART && L) {
+      for (let i = 0; i < vfx.ghostCards.length; i++) {
+        const gc = vfx.ghostCards[i];
+        const u = Math.min(1, gc.t / gc.dur);
+        const ease = 1 - Math.pow(1 - u, 3);
+        const x = gc.fromX + (gc.toX - gc.fromX) * ease;
+        const y = gc.fromY + (gc.toY - gc.fromY) * ease - Math.sin(u * Math.PI) * 26;
+        ctx.save();
+        ctx.globalAlpha = 0.85 * (1 - u * 0.45);
+        ctx.translate(x + L.CARD_W / 2, y + L.CARD_H / 2);
+        const sc = 1 + Math.sin(u * Math.PI) * 0.14;
+        ctx.scale(sc, sc);
+        PJ.ART.drawPlayingCard(ctx, gc.card, -L.CARD_W / 2, -L.CARD_H / 2, L.CARD_W, L.CARD_H, {
+          selected: true,
+          highContrast: highContrast !== false,
+          time
+        });
+        ctx.restore();
+      }
+    }
+    // Plasma lightning bridge arcs
+    if (vfx.arcs && vfx.arcs.length > 0) {
+      for (let i = 0; i < vfx.arcs.length; i++) {
+        const a = vfx.arcs[i];
+        const alpha = Math.max(0, 1 - a.t / a.dur);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha;
+        const segs = 7;
+        const pts = [];
+        for (let s = 0; s <= segs; s++) {
+          const frac = s / segs;
+          const jitter = s === 0 || s === segs ? 0 : Math.sin(s * 5.7 + (time || 0) * 48) * 10;
+          pts.push({
+            x: Math.round(a.x1 + (a.x2 - a.x1) * frac),
+            y: Math.round(a.y1 + (a.y2 - a.y1) * frac + jitter)
+          });
+        }
+        ctx.strokeStyle = a.color || '#e879f9';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let s = 1; s < pts.length; s++) ctx.lineTo(pts[s].x, pts[s].y);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let s = 1; s < pts.length; s++) ctx.lineTo(pts[s].x, pts[s].y);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
@@ -660,10 +1059,25 @@
 
     if (crtEnabled) {
       ctx.save();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
+      // Subtle scanlines
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.11)';
       for (let y = 0; y < H; y += 3) {
         ctx.fillRect(0, y, W, 1);
       }
+      // Subtle retro CRT warm phosphor rim & corner vignette
+      const grad = ctx.createRadialGradient(
+        W * 0.5,
+        H * 0.5,
+        Math.min(W, H) * 0.36,
+        W * 0.5,
+        H * 0.5,
+        Math.max(W, H) * 0.72
+      );
+      grad.addColorStop(0, 'rgba(255, 240, 210, 0.025)');
+      grad.addColorStop(0.72, 'rgba(0, 0, 0, 0)');
+      grad.addColorStop(1, 'rgba(4, 6, 12, 0.28)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }
   }
@@ -677,6 +1091,13 @@
     starDust,
     discardShreds,
     flyCoins,
+    shootEnergy,
+    burstGlass,
+    burstPoof,
+    burstWinConfetti,
+    burstBossSigil,
+    plasmaArc,
+    addGhostCard,
     addFlyCard,
     shake,
     hitstop,
@@ -686,7 +1107,9 @@
     syncSwirlOrientation,
     update,
     drawFullViewportBackground,
+    drawScoreBoxFlames,
     drawParticles,
+    drawTableEffects,
     drawFlyCards,
     drawOverlays
   };

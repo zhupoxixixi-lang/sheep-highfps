@@ -89,10 +89,15 @@
       state: game.state,
       deckId: game.deckId || 'red',
       stakeId: game.stakeId || 'white',
+      challengeId: game.challengeId || null,
       seed: game.seed || 'PIXELJKR',
       seeded: !!game.seeded,
       rngState: game.rng && typeof game.rng.getState === 'function' ? game.rng.getState() : 1,
       bossDisabledJokerIdx: typeof game.bossDisabledJokerIdx === 'number' ? game.bossDisabledJokerIdx : -1,
+      tarotsUsedCount: Number(game.tarotsUsedCount) || 0,
+      grosMichelExtinct: !!game.grosMichelExtinct,
+      lastUsedConsumable: game.lastUsedConsumable ? clonePlainObj(game.lastUsedConsumable) : null,
+      roundPlayedHandTypes: Array.isArray(game.roundPlayedHandTypes) ? game.roundPlayedHandTypes.slice() : [],
       endless: !!game.endless,
       ante: Number(game.ante) || 1,
       blindIdx: Number(game.blindIdx) || 0,
@@ -134,7 +139,8 @@
         stickers: Array.isArray(jk.stickers) ? jk.stickers.slice() : [],
         perishRounds: Number(jk.perishRounds) || 0,
         debuffed: !!jk.debuffed,
-        bossDisabled: !!jk.bossDisabled
+        bossDisabled: !!jk.bossDisabled,
+        faceDown: !!jk.faceDown
       })),
       consumables: (game.consumables || []).map((it) => ({
         uid: Number(it.uid) || 0,
@@ -161,6 +167,7 @@
         : null,
       shopPacks: (game.shopPacks || []).map((pk) => ({
         id: pk.id,
+        tier: pk.tier || 'normal',
         cost: Number(pk.cost) || 0,
         sold: !!pk.sold
       })),

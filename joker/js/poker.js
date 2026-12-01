@@ -189,8 +189,11 @@
   function isCardDebuffed(card, boss) {
     if (!boss || !card) return false;
     if (card.enhancement === 'stone') return false;
-    if (boss.debuffSuit) {
-      return card.enhancement === 'wild' || card.suit === boss.debuffSuit;
+    if (boss.debuffSuit && (card.enhancement === 'wild' || card.suit === boss.debuffSuit)) {
+      return true;
+    }
+    if (boss.debuffFace && PJ.DATA.FACE_RANKS && PJ.DATA.FACE_RANKS.has(card.rank)) {
+      return true;
     }
     return false;
   }
@@ -253,7 +256,13 @@
       typeof def.onCard === 'function' ||
       typeof def.onHeldCard === 'function' ||
       typeof def.retriggerCard === 'function' ||
-      typeof def.retriggerHeld === 'function'
+      typeof def.retriggerHeld === 'function' ||
+      def.onFirstSinglePlay ||
+      def.onFirstDiscardUpgrade ||
+      def.onFirstSingleDiscard ||
+      def.onLeaveShopDuplicate ||
+      def.roundEndMoney ||
+      def.onPlayUpgradeChance
     );
   }
 
@@ -331,6 +340,32 @@
     const handDef = D.HANDS[evalRes.type];
     const level = Math.max(1, levels[evalRes.type] || 1);
 
+    // The Eye (no repeat hand types) & The Mouth (only first played hand type) Boss check
+    const roundPlayed = Array.isArray(state.roundPlayedHandTypes) ? state.roundPlayedHandTypes : [];
+    const blockedByEye = !!(effectiveBoss && effectiveBoss.noRepeatHand && roundPlayed.includes(evalRes.type));
+    const blockedByMouth = !!(effectiveBoss && effectiveBoss.onlyOneHand && roundPlayed.length > 0 && roundPlayed[0] !== evalRes.type);
+    if (blockedByEye || blockedByMouth) {
+      const reqName = blockedByMouth && D.HANDS[roundPlayed[0]] ? D.HANDS[roundPlayed[0]].name : '';
+      const msg = blockedByEye ? '眼睛封锁: 牌型不可重复!' : '嘴巴封锁: 本回合只能出 ' + reqName;
+      return {
+        type: evalRes.type,
+        name: handDef.name,
+        level,
+        chips: 0,
+        mult: 0,
+        total: 0,
+        blockedByBoss: effectiveBoss.id,
+        scoringIds: new Set(),
+        events: [{ kind: 'bossBlock', text: msg, color: '#ef4444', chipsAfter: 0, multAfter: 0 }],
+        moneyEarned: 0,
+        shatterCardIds: [],
+        strippedCardIds: [],
+        midasCardIds: [],
+        hikerUpgrades: [],
+        rules
+      };
+    }
+
     let chips = handDef.chips + (level - 1) * handDef.upChips;
     let mult = handDef.mult + (level - 1) * handDef.upMult;
     let moneyEarned = 0;
@@ -344,6 +379,7 @@
     const events = [];
     const shatterCardIds = [];
     const strippedCardIds = [];
+    const midasCardIds = [];
     const hikerUpgrades = [];
 
     events.push({
@@ -402,9 +438,11 @@
       handPlayCount,
       steelCount,
       glassBrokenCount: state.glassBrokenCount || 0,
+      tarotsUsedCount: state.tarotsUsedCount || 0,
       isFace,
       isDebuffed,
       strippedCardIds,
+      midasCardIds,
       hikerUpgrades
     };
 
@@ -662,6 +700,7 @@
       moneyEarned,
       shatterCardIds,
       strippedCardIds,
+      midasCardIds,
       hikerUpgrades,
       rules
     };
@@ -672,7 +711,9 @@
     evaluateHand,
     computeScore,
     isCardDebuffed,
+    normalizeJokerEntries,
     resolveEffectiveJoker,
+    isCopyCompatible,
     resolveCopyInfo
   };
 })();

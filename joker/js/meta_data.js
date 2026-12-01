@@ -67,14 +67,17 @@
     rental:     { id: 'rental',     name: '租借', color: '#ffd166', desc: '买价仅 $1，但每过一关扣除 $3 租金' }
   };
 
-  // 5. 6 New Boss Blinds (3 regular + 3 Ante-8 Finisher Bosses -> 16 total)
+  // 5. 9 New Boss Blinds (6 regular + 3 Ante-8 Finisher Bosses -> 19 total)
   const EXTRA_BOSSES = [
     { id: 'hook',          name: '钩子',       desc: '每次出牌后随机弃掉 2 张手牌',          discardOnPlay: 2,        mult: 2 },
     { id: 'arm',           name: '手臂',       desc: '打出牌型降 1 级 (最低Lv.1)',            downgradeHand: true,     mult: 2 },
     { id: 'tooth',         name: '牙齿',       desc: '每打出一张牌扣除 $1',                   payPerCard: 1,           mult: 2 },
+    { id: 'the_eye',       name: '眼睛',       desc: '本回合不可重复打出同一牌型',            noRepeatHand: true,      mult: 2 },
+    { id: 'the_mouth',     name: '嘴巴',       desc: '本回合只能打出与首手相同的牌型',        onlyOneHand: true,       mult: 2 },
+    { id: 'the_plant',     name: '植物',       desc: '所有人头牌 (J/Q/K) 被削弱',             debuffFace: true,        mult: 2 },
     { id: 'crimson_heart', name: '猩红之心',   desc: '【终局】每手随机禁用 1 张小丑牌',       disableRandomJoker: true, finisher: true, mult: 2 },
     { id: 'violet_vessel', name: '紫罗兰容器', desc: '【终局】史诗级超大目标 (×6)',           finisher: true,          mult: 6 },
-    { id: 'amber_acorn',   name: '琥珀橡果',   desc: '【终局】开局将全部小丑随机打乱位置',     shuffleJokers: true,     finisher: true, mult: 2 }
+    { id: 'amber_acorn',   name: '琥珀橡果',   desc: '【终局】开局将全部小丑翻面并随机打乱',   shuffleJokers: true, flipJokers: true, finisher: true, mult: 2 }
   ];
   EXTRA_BOSSES.forEach((b) => {
     D.BOSSES.push(b);
@@ -99,7 +102,7 @@
     D.VOUCHER_MAP[v.id] = v;
   });
 
-  // 7. 1 New Spectral: Soul (summons a Legendary Joker!)
+  // 7. 1 New Spectral: Soul + 1 New Tarot: The Fool
   const SOUL_SPECTRAL = {
     id: 'soul',
     kind: 'spectral',
@@ -114,16 +117,115 @@
   D.SPECTRALS.push(SOUL_SPECTRAL);
   D.SPECTRAL_MAP[SOUL_SPECTRAL.id] = SOUL_SPECTRAL;
 
-  // 8. 6 New Jokers: Oops! All 6s + 5 Legendaries (Total 56 + 6 = 62)
+  const FOOL_TAROT = {
+    id: 'fool',
+    kind: 'tarot',
+    name: '愚者',
+    short: '愚者',
+    desc: '生成上一张用过的塔罗或星球牌',
+    cost: 3,
+    targetType: 'fool',
+    action: 'fool'
+  };
+  if (D.TAROTS && D.TAROT_MAP) {
+    D.TAROTS.push(FOOL_TAROT);
+    D.TAROT_MAP[FOOL_TAROT.id] = FOOL_TAROT;
+  }
+
+  // Tag Cavendish for Gros Michel extinction synergy (backward compatible)
+  if (D.JOKER_MAP && D.JOKER_MAP.cavendish) {
+    D.JOKER_MAP.cavendish.requiresExtinct = 'gros_michel';
+    D.JOKER_MAP.cavendish.extinctChance = 1 / 1000;
+  }
+
+  // 8. 12 New Jokers: Oops! All 6s + 5 Legendaries + 6 High-Synergy Classics (Total 56 + 12 = 68)
   const PHASE3_JOKERS = [
     {
       id: 'oops_all_6s',
       name: '全六',
       short: '全六',
-      desc: '所有标注概率翻倍 (幸运牌、玻璃碎裂、命运之轮)',
+      desc: '所有标注概率翻倍 (幸运牌、玻璃碎裂、命运之轮、大麦克、太空)',
       rarity: 'uncommon',
       cost: 4,
       oddsDouble: true
+    },
+    {
+      id: 'gros_michel',
+      name: '大麦克',
+      short: '大麦克',
+      desc: '+15 倍率，每回合末 1/6 概率绝种 (绝种后解锁卡文迪许)',
+      rarity: 'common',
+      cost: 5,
+      extinctChance: 1 / 6,
+      unlocksCavendish: true,
+      onHand() { return { mult: 15 }; }
+    },
+    {
+      id: 'midas_mask',
+      name: '迈达斯面具',
+      short: '迈达斯',
+      desc: '所有计分人头牌 (J/Q/K) 永久变为黄金牌',
+      rarity: 'uncommon',
+      cost: 7,
+      onBeforeScore(ctx) {
+        let turned = 0;
+        for (let i = 0; i < ctx.scoring.length; i++) {
+          const c = ctx.scoring[i];
+          if (!ctx.isDebuffed(c) && ctx.isFace(c) && c.enhancement !== 'gold') {
+            c.enhancement = 'gold';
+            if (ctx.midasCardIds) ctx.midasCardIds.push(c.id);
+            turned++;
+          }
+        }
+        return turned > 0 ? { text: '点金 ×' + turned, color: '#ffd166' } : null;
+      }
+    },
+    {
+      id: 'stuntman',
+      name: '特技演员',
+      short: '特技',
+      desc: '+250 筹码，但手牌上限 -2',
+      rarity: 'rare',
+      cost: 7,
+      handLimitDelta: -2,
+      onHand() { return { chips: 250 }; }
+    },
+    {
+      id: 'fortune_teller',
+      name: '占卜师',
+      short: '占卜师',
+      desc: '本局每使用过 1 张塔罗牌，永久 +1 倍率',
+      rarity: 'common',
+      cost: 6,
+      liveLabel(jk, game) { return '+' + ((game && game.tarotsUsedCount) || 0) + '倍'; },
+      onHand(ctx) {
+        const n = ctx.tarotsUsedCount || 0;
+        return n > 0 ? { mult: n } : null;
+      }
+    },
+    {
+      id: 'flash_card',
+      name: '闪卡',
+      short: '闪卡',
+      desc: '每次在商店刷新货架，永久 +2 倍率',
+      rarity: 'uncommon',
+      cost: 5,
+      onShopReroll: 2,
+      initState() { return { mult: 0 }; },
+      liveLabel(jk) { return '+' + ((jk.state && jk.state.mult) || 0) + '倍'; },
+      onHand(ctx, jk) {
+        const m = (jk && jk.state && jk.state.mult) || 0;
+        return m > 0 ? { mult: m } : null;
+      }
+    },
+    {
+      id: 'space_joker',
+      name: '太空小丑',
+      short: '太空',
+      desc: '每次出牌有 1/4 概率将所打牌型永久升 1 级',
+      rarity: 'uncommon',
+      cost: 5,
+      onPlayUpgradeChance: 0.25
     },
     {
       id: 'triboulet',
@@ -224,6 +326,87 @@
     return Math.round(scaled);
   };
 
+  // 9.5 Three-Tier Booster Pack Specs (Normal / Jumbo / Mega) & 5 Preset Challenges
+  const PACK_TIERS = {
+    normal: { id: 'normal', prefix: '',     costAdd: 0, choicesAdd: 0, picks: 1 },
+    jumbo:  { id: 'jumbo',  prefix: '大号', costAdd: 2, choicesAdd: 2, picks: 1 },
+    mega:   { id: 'mega',   prefix: '巨型', costAdd: 4, choicesAdd: 2, picks: 2 }
+  };
+
+  const CHALLENGES = [
+    {
+      id: 'glass_master',
+      name: '玻璃大师',
+      short: '玻璃大师',
+      color: '#38bdf8',
+      accent: '#bae6fd',
+      desc: '开局 12 张随机牌变为玻璃牌 + 送「玻璃小丑」，盲注目标 ×1.25',
+      deckId: 'red',
+      stakeId: 'white',
+      targetMult: 1.25,
+      startJokers: [{ id: 'glass_joker', stickers: ['eternal'] }],
+      glassCount: 12
+    },
+    {
+      id: 'midas_vampire',
+      name: '黄金吸血鬼',
+      short: '黄金吸血',
+      color: '#f59e0b',
+      accent: '#fde047',
+      desc: '开局送永恒「迈达斯面具 + 吸血鬼」体验无限成长，小盲注无奖金',
+      deckId: 'yellow',
+      stakeId: 'red',
+      startJokers: [
+        { id: 'midas_mask', stickers: ['eternal'] },
+        { id: 'vampire', stickers: ['eternal'] }
+      ]
+    },
+    {
+      id: 'one_shot',
+      name: '极限单手',
+      short: '极限单手',
+      color: '#ef4444',
+      accent: '#fca5a5',
+      desc: '26 张精简双色牌库 + 每回合仅 1 次出牌 + 开局 $20',
+      deckId: 'checkered',
+      stakeId: 'white',
+      halfDeck: true,
+      handsOverride: 1,
+      startMoney: 20
+    },
+    {
+      id: 'twin_royalty',
+      name: '双子传奇',
+      short: '双子传奇',
+      color: '#a855f7',
+      accent: '#e9d5ff',
+      desc: '开局送永恒「蓝图 + 男爵」，手牌上限 -1，打造红封钢铁 K 盛宴',
+      deckId: 'blue',
+      stakeId: 'green',
+      handDelta: -1,
+      startJokers: [
+        { id: 'blueprint', stickers: ['eternal'] },
+        { id: 'baron', stickers: ['eternal'] }
+      ]
+    },
+    {
+      id: 'faceless_run',
+      name: '无面禁区',
+      short: '无面禁区',
+      color: '#22c55e',
+      accent: '#86efac',
+      desc: '移除所有 J/Q/K + 开局送「巴士之旅」与永恒「超新星」',
+      deckId: 'abandoned',
+      stakeId: 'white',
+      startJokers: [
+        { id: 'ride_bus', stickers: [] },
+        { id: 'supernova', stickers: ['eternal'] }
+      ]
+    }
+  ];
+  const CHALLENGE_MAP = {};
+  CHALLENGES.forEach((c) => { CHALLENGE_MAP[c.id] = c; });
+
   Object.assign(D, {
     DECKS,
     DECK_MAP,
@@ -233,6 +416,9 @@
     EXTRA_BOSSES,
     TIER2_VOUCHERS,
     LEGENDARY_JOKERS,
-    ENDLESS_BASE
+    ENDLESS_BASE,
+    PACK_TIERS,
+    CHALLENGES,
+    CHALLENGE_MAP
   });
 })();

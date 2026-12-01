@@ -221,7 +221,7 @@ test('6 级筹码难度阶梯与 3 种小丑贴纸: 永恒禁卖/易腐5关失�
 });
 
 test('6 个新增 Boss (含底注 8 终局 Boss) 与传奇奇科封印效果', () => {
-  assert.strictEqual(D.BOSSES.length, 16);
+  assert.strictEqual(D.BOSSES.length, 19);
 
   const mkBossGame = (bossId, ante) => {
     const g = PJ.GAME.createGame();
@@ -362,7 +362,7 @@ test('10 张二阶进化优惠券: 前置解锁门控 / 4格货架 / 5折清盘 
 });
 
 test('全六概率翻倍、灵魂幻灵与 5 张传奇小丑 (特里布莱/约里克/卡尼奥/奇科/佩尔科)', () => {
-  assert.strictEqual(D.JOKERS.length, 62);
+  assert.strictEqual(D.JOKERS.length, 68);
   assert.strictEqual(D.LEGENDARY_JOKERS.length, 5);
 
   // Oops! All 6s doubles Glass shatter probability (0.25 -> 0.50) & Lucky trigger probability
@@ -468,7 +468,7 @@ test('存档 v1→v2 无缝迁移、生涯图鉴 (PJ.PROFILE)、无尽指数曲�
   PJ.PROFILE.recordDiscovery('jokers', 'triboulet', profStore); // dedup
   const prog = PJ.PROFILE.getDiscoveryProgress(profStore);
   assert.strictEqual(prog.counts.jokers.found, 1);
-  assert.strictEqual(prog.counts.jokers.total, 62);
+  assert.strictEqual(prog.counts.jokers.total, 68);
 
   PJ.PROFILE.recordRunStart(true, profStore);
   const seededEnd = PJ.PROFILE.recordRunEnd({ seeded: true, deckId: 'plasma', stakeId: 'gold', bestHand: 999999, ante: 8 }, true, profStore);

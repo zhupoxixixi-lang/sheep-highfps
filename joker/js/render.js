@@ -157,7 +157,8 @@
         tooltip: tooltip || null,
         dragKind: m.dragKind || null,
         dragIndex: m.dragIndex !== undefined ? m.dragIndex : -1,
-        isBackdrop: !!m.isBackdrop
+        isBackdrop: !!m.isBackdrop,
+        tapPreview: !!m.tapPreview
       });
     }
 
@@ -461,6 +462,14 @@
         bg: onFire ? '#2b1815' : P.panelBgAlt,
         border: onFire ? '#f97316' : '#475569'
       });
+      if (PJ.VFX && PJ.VFX.drawScoreBoxFlames && game.vfx && game.vfx.onFireLevel > 0.02) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(R.scoreBox.x + 2, R.scoreBox.y + 2, R.scoreBox.w - 4, R.scoreBox.h - 4);
+        ctx.clip();
+        PJ.VFX.drawScoreBoxFlames(ctx, game.vfx, R.chipsBox, R.multBox, game.realTime, reduced);
+        ctx.restore();
+      }
       if (PJ.FX) PJ.FX.draw(ctx, game, 'sidebar');
 
       const handTitle = game.displayHandLevel > 0
@@ -469,8 +478,15 @@
       const headerStr = game.displayTotal !== null
         ? handTitle + ' = ' + formatNum(game.displayTotal)
         : handTitle;
+      const pHeaderSize = fitFontSize(headerStr, R.scoreBox.w - 14, 14, 10, true);
+      if (onFire) {
+        ctx.font = 'bold ' + pHeaderSize + 'px ' + FONT_STACK;
+        const hw = Math.min(R.scoreBox.w - 12, Math.ceil(ctx.measureText(headerStr).width) + 12);
+        ctx.fillStyle = 'rgba(11, 14, 24, 0.72)';
+        ctx.fillRect(Math.round(R.scoreBox.x + R.scoreBox.w / 2 - hw / 2), R.scoreBox.y + 3, hw, pHeaderSize + 4);
+      }
       text(headerStr, R.scoreBox.x + R.scoreBox.w / 2, R.scoreBox.y + 5, {
-        size: fitFontSize(headerStr, R.scoreBox.w - 14, 14, 10, true),
+        size: pHeaderSize,
         color: game.displayTotal !== null ? '#fde047' : game.displayHandLevel > 0 ? P.gold : P.textMuted,
         align: 'center',
         bold: true
@@ -691,14 +707,29 @@
         bg: onFire ? '#2b1815' : P.panelBgAlt,
         border: onFire ? '#f97316' : '#475569'
       });
+      if (PJ.VFX && PJ.VFX.drawScoreBoxFlames && game.vfx && game.vfx.onFireLevel > 0.02) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(R.scoreBox.x + 2, R.scoreBox.y + 2, R.scoreBox.w - 4, R.scoreBox.h - 4);
+        ctx.clip();
+        PJ.VFX.drawScoreBoxFlames(ctx, game.vfx, R.chipsBox, R.multBox, game.realTime, reduced);
+        ctx.restore();
+      }
 
       if (PJ.FX) PJ.FX.draw(ctx, game, 'sidebar');
 
       const handTitle = game.displayHandLevel > 0
         ? game.displayHandName + ' Lv.' + game.displayHandLevel
         : game.displayHandName;
+      const lHeaderSize = fitFontSize(handTitle, 184, 15, 11, true);
+      if (onFire) {
+        ctx.font = 'bold ' + lHeaderSize + 'px ' + FONT_STACK;
+        const hw = Math.min(R.scoreBox.w - 14, Math.ceil(ctx.measureText(handTitle).width) + 12);
+        ctx.fillStyle = 'rgba(11, 14, 24, 0.72)';
+        ctx.fillRect(Math.round(R.scoreBox.x + R.scoreBox.w / 2 - hw / 2), R.scoreBox.y + 8, hw, lHeaderSize + 4);
+      }
       text(handTitle, R.scoreBox.x + R.scoreBox.w / 2, R.scoreBox.y + 10, {
-        size: fitFontSize(handTitle, 184, 15, 11, true),
+        size: lHeaderSize,
         color: game.displayHandLevel > 0 ? P.gold : P.textMuted,
         align: 'center',
         bold: true
@@ -996,14 +1027,15 @@
         }
       }
 
-      // Resolve Blueprint / Brainstorm copy metadata (using live poker engine rules)
+      // Resolve Blueprint / Brainstorm copy metadata (hidden when faceDown under Amber Acorn)
       const copyInfos = [];
       let copyArc = null;
       let copyTargetIdx = -1;
       for (let i = 0; i < game.jokers.length; i++) {
-        const ci = PJ.POKER && PJ.POKER.resolveCopyInfo ? PJ.POKER.resolveCopyInfo(game.jokers, i) : null;
+        const jkCur = game.jokers[i];
+        const ci = !jkCur.faceDown && PJ.POKER && PJ.POKER.resolveCopyInfo ? PJ.POKER.resolveCopyInfo(game.jokers, i) : null;
         copyInfos.push(ci);
-        if (ci && ci.isCopyJoker && ci.active && ci.targetIndex >= 0) {
+        if (ci && ci.isCopyJoker && ci.active && ci.targetIndex >= 0 && !game.jokers[ci.targetIndex].faceDown) {
           const focused = i === hovJokerIdx || i === game.selectedJokerIdx;
           if (focused && !drag) {
             copyTargetIdx = ci.targetIndex;
@@ -1015,7 +1047,7 @@
       }
 
       // If actively dragging a copy joker over a candidate drop slot, highlight its future target!
-      if (drag && drag.index >= 0 && drag.index < game.jokers.length) {
+      if (drag && drag.index >= 0 && drag.index < game.jokers.length && !game.jokers[drag.index].faceDown) {
         const simList = game.jokers.slice();
         const moved = simList.splice(drag.index, 1)[0];
         simList.splice(drag.dropIndex, 0, moved);
@@ -1023,7 +1055,7 @@
         if (simCi && simCi.isCopyJoker && simCi.active && simCi.targetIndex >= 0) {
           const realTargetObj = simList[simCi.targetIndex];
           const origTargetIdx = game.jokers.indexOf(realTargetObj);
-          if (origTargetIdx >= 0) {
+          if (origTargetIdx >= 0 && !realTargetObj.faceDown) {
             copyTargetIdx = origTargetIdx;
             const sTo = L.jokerSlotPos(origTargetIdx, totalSlots);
             copyArc = { fromX: drag.x + L.JOKER_W / 2, toX: sTo.cx, topY: sTo.y, active: true };
@@ -1031,13 +1063,20 @@
         }
       }
 
+      // Spread adjacent jokers cleanly when >5 negative jokers overlap
+      const spreadFocusIdx = game.jokers.length > 5 && !drag ? (hovJokerIdx >= 0 ? hovJokerIdx : game.selectedJokerIdx) : -1;
+
       const drawOneJoker = (i) => {
         const jk = game.jokers[i];
         const def = D.JOKER_MAP[jk.id];
         const rar = D.RARITY_INFO[def.rarity];
         const sellVal = game.api.getJokerSellValue(jk);
         const slot = L.jokerSlotPos(i, totalSlots);
-        const drawX = jk.x !== undefined ? jk.x : slot.x;
+        let drawX = jk.x !== undefined ? jk.x : slot.x;
+        if (spreadFocusIdx >= 0 && i !== spreadFocusIdx) {
+          const shift = i < spreadFocusIdx ? -8 : 8;
+          drawX = Math.max(JB.x + 6, Math.min(JB.x + JB.w - slot.w - 6, drawX + shift));
+        }
 
         // Dragged card leaves a subtle dashed placeholder at its source slot
         if (drag && drag.index === i) {
@@ -1056,14 +1095,16 @@
         const hov = i === hovJokerIdx;
         const sx = jk.shake > 0 && !reduced ? Math.round((Math.random() - 0.5) * 6) : 0;
         const sy = jk.shake > 0 && !reduced ? Math.round((Math.random() - 0.5) * 6) : 0;
+        const idleRot = reduced || sel || hov || jk.shake > 0 ? 0 : Math.sin(game.realTime * 1.85 + i * 1.37) * 0.017;
+        const idleDy = reduced || sel || hov ? 0 : Math.sin(game.realTime * 2.05 + i * 1.13) * 1.1;
         const sc = (jk.scale || 1) * (hov ? 1.04 : 1);
-        let live = typeof def.liveLabel === 'function' ? def.liveLabel(jk, game) : null;
+        let live = !jk.faceDown && typeof def.liveLabel === 'function' ? def.liveLabel(jk, game) : null;
         let liveCol = null;
         let liveBg = null;
 
         const ci = copyInfos[i];
-        const tipLines = [def.desc];
-        if (ci && ci.isCopyJoker) {
+        const tipLines = jk.faceDown ? ['被终局 Boss「琥珀橡果」翻面隐藏', '仍可自由拖拽换位，出牌时通过触发顺序反推身份'] : [def.desc];
+        if (!jk.faceDown && ci && ci.isCopyJoker) {
           if (ci.active && ci.targetDef) {
             live = '→' + ci.targetDef.short;
             liveCol = '#38bdf8';
@@ -1090,12 +1131,13 @@
 
         const isDebuffed = !!(jk.debuffed || jk.bossDisabled);
         ctx.save();
-        ctx.translate(drawX + slot.w / 2 + sx, slot.y + slot.h / 2 + sy + (sel ? -4 : hov ? -2 : 0));
-        if (jk.rot) ctx.rotate(jk.rot);
+        ctx.translate(drawX + slot.w / 2 + sx, slot.y + slot.h / 2 + sy + idleDy + (sel ? -4 : hov ? -2 : 0));
+        if (jk.rot || idleRot) ctx.rotate((jk.rot || 0) + idleRot);
         ctx.scale(sc, sc);
         PJ.ART.drawJokerCard(ctx, jk.id, -slot.w / 2, -slot.h / 2, slot.w, slot.h, {
           selected: sel,
           hovered: hov,
+          faceDown: !!jk.faceDown,
           copyTargetHighlight: i === copyTargetIdx,
           flash: jk.flash,
           edition: jk.edition,
@@ -1111,23 +1153,25 @@
         });
         ctx.restore();
 
-        if (isDebuffed) {
-          tipLines.unshift(jk.bossDisabled ? '【已被猩红之心禁用】本手不触发效果' : '【已易腐失效】不触发效果');
+        if (!jk.faceDown) {
+          if (isDebuffed) {
+            tipLines.unshift(jk.bossDisabled ? '【已被猩红之心禁用】本手不触发效果' : '【已易腐失效】不触发效果');
+          }
+          if (jk.edition && D.EDITIONS[jk.edition]) {
+            tipLines.push('版本【' + D.EDITIONS[jk.edition].name + '】: ' + D.EDITIONS[jk.edition].desc);
+          }
+          if (jk.stickers && jk.stickers.length > 0 && D.STICKERS) {
+            jk.stickers.forEach((sid) => {
+              const st = D.STICKERS[sid];
+              if (!st) return;
+              const extra = sid === 'perishable' ? ' (剩余 ' + Math.max(0, jk.perishRounds || 0) + ' 回合)' : '';
+              tipLines.push('贴纸【' + st.name + '】: ' + st.desc + extra);
+            });
+          }
+          if (live && !(ci && ci.isCopyJoker)) tipLines.push('当前累计: ' + live);
+          const isEternal = !!(jk.stickers && jk.stickers.includes('eternal'));
+          tipLines.push(isEternal ? '永恒小丑无法卖出 (可拖拽换位)' : '售价: $' + sellVal + ' (点击选中或直接拖拽换位)');
         }
-        if (jk.edition && D.EDITIONS[jk.edition]) {
-          tipLines.push('版本【' + D.EDITIONS[jk.edition].name + '】: ' + D.EDITIONS[jk.edition].desc);
-        }
-        if (jk.stickers && jk.stickers.length > 0 && D.STICKERS) {
-          jk.stickers.forEach((sid) => {
-            const st = D.STICKERS[sid];
-            if (!st) return;
-            const extra = sid === 'perishable' ? ' (剩余 ' + Math.max(0, jk.perishRounds || 0) + ' 回合)' : '';
-            tipLines.push('贴纸【' + st.name + '】: ' + st.desc + extra);
-          });
-        }
-        if (live && !(ci && ci.isCopyJoker)) tipLines.push('当前累计: ' + live);
-        const isEternal = !!(jk.stickers && jk.stickers.includes('eternal'));
-        tipLines.push(isEternal ? '永恒小丑无法卖出 (可拖拽换位)' : '售价: $' + sellVal + ' (点击选中或直接拖拽换位)');
 
         addHit(
           drawX,
@@ -1136,7 +1180,7 @@
           slot.h,
           () => game.api.selectOwnedJoker(i),
           game.phase !== 'busy',
-          sel ? null : { title: def.name + '  [' + rar.name + ']', lines: tipLines },
+          sel ? null : { title: jk.faceDown ? '??? (已翻面)' : def.name + '  [' + rar.name + ']', lines: tipLines },
           { dragKind: 'joker', dragIndex: i }
         );
       };
@@ -1417,10 +1461,10 @@
       text('PIXEL JOKER · FULL BUILD', W / 2, badgeY + (pot ? 16 : 14), { size: pot ? 14 : 13, color: '#7dd3fc', align: 'center', baseline: 'middle', bold: true });
 
       if (pot) {
-        text('62 张特色/传奇小丑 · 8 套起始牌组', W / 2, 442, { size: 16, color: '#e2e8f0', align: 'center', bold: true });
-        text('6 级筹码难度 · 确定性种子局 · 生涯图鉴', W / 2, 468, { size: 15, color: '#cbd5e1', align: 'center' });
+        text('68 张特色/传奇小丑 · 8 套起始牌组', W / 2, 442, { size: 16, color: '#e2e8f0', align: 'center', bold: true });
+        text('6 级筹码难度 · 5 大挑战局 · 种子局与图鉴', W / 2, 468, { size: 15, color: '#cbd5e1', align: 'center' });
       } else {
-        text('62 张小丑 · 8 套起始牌组 · 6 级筹码难度 · 种子局与图鉴', W / 2, 338, { size: 15, color: '#e2e8f0', align: 'center' });
+        text('68 张小丑 · 8 套牌组 · 6 级筹码 · 5 挑战局 · 种子与图鉴', W / 2, 338, { size: 15, color: '#e2e8f0', align: 'center' });
       }
 
       const summary = game.api.getSavedSummary ? game.api.getSavedSummary() : null;
@@ -1803,7 +1847,7 @@
       if (opts.rot) ctx.rotate(opts.rot);
       ctx.scale(sc * flipScaleX, sc);
       if (flip < 0.5) {
-        PJ.ART.drawCardBack(ctx, -cw / 2, -ch / 2, cw, ch);
+        PJ.ART.drawCardBack(ctx, -cw / 2, -ch / 2, cw, ch, opts.deckId);
       } else {
         PJ.ART.drawPlayingCard(ctx, card, -cw / 2, -ch / 2, cw, ch, {
           ...opts,
@@ -1831,7 +1875,7 @@
           text('空', bx + 21, by + 29, { size: 13, color: '#64748b', align: 'center', baseline: 'middle' });
         } else {
           for (let i = 0; i < layers; i++) {
-            PJ.ART.drawCardBack(ctx, bx + i * 2, by - i * 2, 42, 58);
+            PJ.ART.drawCardBack(ctx, bx + i * 2, by - i * 2, 42, 58, game.deckId);
           }
         }
         const tx = dp.x + 64;
@@ -1863,7 +1907,7 @@
       } else {
         for (let i = 0; i < layers; i++) {
           const lift = i * 2 + (hov && i === layers - 1 ? 3 : 0);
-          PJ.ART.drawCardBack(ctx, dp.x, dp.y - lift, dp.w, dp.h);
+          PJ.ART.drawCardBack(ctx, dp.x, dp.y - lift, dp.w, dp.h, game.deckId);
         }
         if (hov) {
           ctx.strokeStyle = P.gold;
@@ -1997,18 +2041,22 @@
         const debuffed = boss ? PJ.POKER.isCardDebuffed(c, boss) : false;
         const hov = i === hoveredHandIdx;
         const scoringHint = allowScoringHint && sel && game.previewScoringIds.has(c.id);
-        const drawY = c.y - (hov ? 8 : 0);
+        const idleRot = reduced || sel || hov || c.shake > 0 ? 0 : Math.sin(game.realTime * 1.7 + i * 0.95) * 0.015;
+        const idleDy = reduced || sel || hov ? 0 : Math.sin(game.realTime * 1.9 + i * 0.85) * 1.2;
+        const nonScoringDrop = allowScoringHint && sel && !scoringHint && game.previewScoringIds.size > 0 ? 6 : 0;
+        const drawY = c.y - (hov ? 8 : 0) + nonScoringDrop + idleDy;
 
         drawCardTransformed(c, {
           x: c.x,
           y: drawY,
-          rot: hov ? 0 : c.rot || 0,
+          rot: hov ? 0 : (c.rot || 0) + idleRot,
           selected: sel,
           hovered: hov,
           debuffed,
           scoringHint,
           flash: c.flash,
           highContrast: hc,
+          deckId: game.deckId,
           time: game.realTime,
           reducedMotion: reduced
         });
@@ -2066,6 +2114,7 @@
           debuffed: PJ.POKER.isCardDebuffed(c, boss),
           flash: c.flash,
           highContrast: hc,
+          deckId: game.deckId,
           time: game.realTime,
           reducedMotion: reduced
         });
@@ -2073,10 +2122,45 @@
 
       const pot = isPortrait();
       const statusY = pot ? 556 : 312;
+      const selConsItem = game.selectedConsumableIdx >= 0 ? game.consumables[game.selectedConsumableIdx] : null;
+      const selConsDef = selConsItem ? game.api.getConsumableDef(selConsItem) : null;
+      const selCardsList = game.selectedIds.size > 0 ? game.hand.filter((c) => game.selectedIds.has(c.id)) : [];
+      const evalPreview = selCardsList.length > 0 && PJ.POKER ? PJ.POKER.evaluateHand(selCardsList, PJ.POKER.extractRules(game.jokers)) : null;
+      const eyeBlocked = !!(boss && boss.noRepeatHand && evalPreview && (game.roundPlayedHandTypes || []).includes(evalPreview.type));
+      const mouthBlocked = !!(boss && boss.onlyOneHand && evalPreview && (game.roundPlayedHandTypes || []).length > 0 && game.roundPlayedHandTypes[0] !== evalPreview.type);
+      const allSelDebuffed = !!(boss && selCardsList.length > 0 && selCardsList.every((c) => PJ.POKER.isCardDebuffed(c, boss)));
+
       if (game.phase === 'busy' && game.pendingOutcome) {
         drawPanel(PS.x + PS.w / 2 - 96, statusY - 12, 192, 24, { bg: 'rgba(15, 23, 42, 0.85)', border: '#64748b', shadow: false });
         text(pot ? '轻点牌桌跳过计分动画' : '按 Space 跳过计分动画', PS.x + PS.w / 2, statusY, { size: 12, color: P.textSub, align: 'center', baseline: 'middle' });
         addHit(PS.x, PS.y, PS.w, PS.h + 44, () => game.api.skipScoring(), true);
+      } else if (selConsDef && !game.api.canUseSelectedConsumable() && !isDeathPreviewActive(game, game.selectedIds)) {
+        let guide = '已选「' + selConsDef.name + '」';
+        if (selConsDef.targetType === 'cards') {
+          const rng = selConsDef.minSel === selConsDef.maxSel ? selConsDef.minSel : selConsDef.minSel + '-' + selConsDef.maxSel;
+          guide = '已选「' + selConsDef.name + '」：请先在下方选中 ' + rng + ' 张手牌';
+        } else if (selConsDef.targetType === 'fool') {
+          guide = '「愚者」：本局尚未用过塔罗或星球牌';
+        } else if (selConsDef.targetType === 'soul') {
+          guide = '「灵魂」：小丑槽已满，请先腾出 1 格';
+        } else if (selConsDef.targetType === 'joker') {
+          guide = '「' + selConsDef.name + '」：需要至少 1 张无版本小丑';
+        }
+        const bw = Math.min(PS.w - 16, 360);
+        drawPanel(PS.x + PS.w / 2 - bw / 2, statusY - 12, bw, 24, { bg: 'rgba(59, 7, 100, 0.9)', border: '#c084fc', shadow: false });
+        text(guide, PS.x + PS.w / 2, statusY, { size: fitFontSize(guide, bw - 14, 12, 10, true), color: '#f5d0fe', align: 'center', baseline: 'middle', bold: true });
+      } else if (eyeBlocked || mouthBlocked) {
+        const reqName = mouthBlocked && PJ.DATA.HANDS[game.roundPlayedHandTypes[0]] ? PJ.DATA.HANDS[game.roundPlayedHandTypes[0]].name : '';
+        const warnTxt = eyeBlocked
+          ? '⚠ 眼睛 Boss：本回合已打过「' + evalPreview.name + '」，再出将 0 分！'
+          : '⚠ 嘴巴 Boss：本回合只能打出「' + reqName + '」，否则 0 分！';
+        const bw = Math.min(PS.w - 16, 380);
+        drawPanel(PS.x + PS.w / 2 - bw / 2, statusY - 12, bw, 24, { bg: 'rgba(153, 27, 27, 0.9)', border: '#ff758f', shadow: false });
+        text(warnTxt, PS.x + PS.w / 2, statusY, { size: fitFontSize(warnTxt, bw - 14, 12, 10, true), color: '#ffffff', align: 'center', baseline: 'middle', bold: true });
+      } else if (allSelDebuffed && !isDeathPreviewActive(game, game.selectedIds)) {
+        const bw = Math.min(PS.w - 16, 320);
+        drawPanel(PS.x + PS.w / 2 - bw / 2, statusY - 12, bw, 24, { bg: 'rgba(127, 29, 29, 0.88)', border: '#f87171', shadow: false });
+        text('⚠ 所选牌全部被 Boss 削弱，计分将大幅降低！', PS.x + PS.w / 2, statusY, { size: 12, color: '#fecdd3', align: 'center', baseline: 'middle', bold: true });
       } else if (boss && boss.exactFive) {
         const ok = game.selectedIds.size === 5;
         drawPanel(PS.x + PS.w / 2 - 140, statusY - 12, 280, 24, {
@@ -2391,7 +2475,7 @@
         addHit(sr.x, sr.y, sr.w, sr.h - btnH - 10, () => {}, true, {
           title: def.name + (isJoker && item.edition ? ' [' + D.EDITIONS[item.edition].name + ']' : ''),
           lines: itemTipLines
-        });
+        }, { tapPreview: true });
       }
 
       // BOTTOM SHELF: Controls | Ante Voucher | 2 Booster Packs
@@ -2467,16 +2551,31 @@
         addHit(vr.x, vr.y, vr.w, vr.h - 36, () => {}, true, {
           title: '优惠券: ' + vDef.name,
           lines: [vDef.desc, '价格: $' + sv.cost]
-        });
+        }, { tapPreview: true });
       }
 
-      // 2 Booster Pack Booths
+      // 2 Booster Pack Booths (Normal / Jumbo / Mega tiers!)
       for (let i = 0; i < game.shopPacks.length; i++) {
         const pk = game.shopPacks[i];
         const pr = L.shopPackRect(i);
         const pDef = D.PACK_MAP[pk.id];
-        drawPanel(pr.x, pr.y, pr.w, pr.h, { bg: pk.sold ? '#141923' : '#1b2234', border: pk.sold ? '#2a3342' : pDef.color });
-        text('补充卡包', pr.cx, pr.y + 5, { size: 10, color: pDef.color, align: 'center', bold: true });
+        const tDef = D.PACK_TIERS && pk.tier ? D.PACK_TIERS[pk.tier] : null;
+        const tierPrefix = tDef && tDef.prefix ? tDef.prefix : '';
+        const tierChoices = pDef.choices + ((tDef && tDef.choicesAdd) || 0);
+        const tierPicks = (tDef && tDef.picks) || pDef.picks || 1;
+        const tierName = tierPrefix + pDef.name;
+        const tierDesc = tierPrefix
+          ? tierChoices + ' 选 ' + tierPicks + ' ' + pDef.desc.replace(/^\d+\s*选\s*\d+\s*/, '')
+          : pDef.desc;
+        const boothBorder = pk.sold ? '#2a3342' : pk.tier === 'mega' ? '#f0abfc' : pk.tier === 'jumbo' ? '#ffd166' : pDef.color;
+
+        drawPanel(pr.x, pr.y, pr.w, pr.h, { bg: pk.sold ? '#141923' : '#1b2234', border: boothBorder });
+        text(tierPrefix ? tierPrefix + '卡包' : '补充卡包', pr.cx, pr.y + 5, {
+          size: 10,
+          color: pk.tier === 'mega' ? '#f0abfc' : pk.tier === 'jumbo' ? '#ffd166' : pDef.color,
+          align: 'center',
+          bold: true
+        });
 
         if (pk.sold) {
           text('已开启', pr.cx, pr.cy + 6, { size: 14, color: '#64748b', align: 'center', baseline: 'middle', bold: true });
@@ -2484,23 +2583,23 @@
           const hovP = !modalOpen && isHoveredRect(pr.x, pr.y, pr.w, pr.h - 36);
           const pw = pot ? 56 : 64;
           const ph = pot ? 56 : 68;
-          PJ.ART.drawPackCard(ctx, pk.id, pr.cx - pw / 2, pr.y + (pot ? 18 : 20), pw, ph, { hovered: hovP, fontStack: FONT_STACK });
-          const pLines = wrapText(pDef.desc, pr.w - 14, 11, false);
+          PJ.ART.drawPackCard(ctx, pk.id, pr.cx - pw / 2, pr.y + (pot ? 18 : 20), pw, ph, { hovered: hovP, tier: pk.tier || 'normal', fontStack: FONT_STACK });
+          const pLines = wrapText(tierDesc, pr.w - 14, 11, false);
           for (let li = 0; li < Math.min(2, pLines.length); li++) {
             text(pLines[li], pr.cx, pr.y + (pot ? 78 : 92) + li * 14, { size: 11, color: P.textSub, align: 'center' });
           }
           button(pr.x + 10, pr.y + pr.h - 34, pr.w - 20, 26, '开启 $' + pk.cost, {
-            bg: '#2563eb',
-            hoverBg: '#3b82f6',
+            bg: pk.tier === 'mega' ? '#7c3aed' : pk.tier === 'jumbo' ? '#b45309' : '#2563eb',
+            hoverBg: pk.tier === 'mega' ? '#9333ea' : pk.tier === 'jumbo' ? '#d97706' : '#3b82f6',
             enabled: game.money >= pk.cost,
             size: 12,
             onClick: () => game.api.buyShopPack(i),
-            tooltip: { title: pDef.name, lines: [pDef.desc] }
+            tooltip: { title: tierName, lines: [tierDesc] }
           }, game);
           addHit(pr.x, pr.y, pr.w, pr.h - 36, () => {}, true, {
-            title: pDef.name,
-            lines: [pDef.desc, '价格: $' + pk.cost]
-          });
+            title: tierName,
+            lines: [tierDesc, '价格: $' + pk.cost]
+          }, { tapPreview: true });
         }
       }
     }
@@ -3103,123 +3202,230 @@
       drawPanel(RM.x, RM.y, RM.w, RM.h, { bg: '#141c2b', border: P.gold });
       addHit(RM.x, RM.y, RM.w, RM.h, () => {}, true, null, { isBackdrop: true });
 
-      text('新对局配置', cx, RM.y + (pot ? 16 : 12), { size: pot ? 22 : 20, color: P.gold, align: 'center', bold: true });
+      text('新对局配置', pot ? cx : RM.x + 24, RM.y + (pot ? 12 : 12), { size: pot ? 20 : 19, color: P.gold, align: pot ? 'center' : 'left', bold: true });
 
-      // Section 1: 8 Starting Decks (Landscape: 8x1; Portrait: 4x2)
-      const decks = D.DECKS || [];
-      text('1. 选择起始牌组', RM.x + (pot ? 18 : 24), RM.y + (pot ? 50 : 42), { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
-      const dCols = pot ? 4 : decks.length;
-      const cardW = pot ? 114 : 82;
-      const cardH = pot ? 88 : 82;
-      const gap = pot ? 8 : 8;
-      const rowW = dCols * cardW + Math.max(0, dCols - 1) * gap;
-      const startX = Math.round(cx - rowW / 2);
-      const deckY = RM.y + (pot ? 72 : 62);
-      for (let i = 0; i < decks.length; i++) {
-        const d = decks[i];
-        const col = i % dCols;
-        const row = Math.floor(i / dCols);
-        const dx = startX + col * (cardW + gap);
-        const dy = deckY + row * (cardH + gap);
-        const sel = cfg.deckId === d.id;
-        const hov = isHoveredRect(dx, dy, cardW, cardH);
-        const winTier = prof.deckWins && prof.deckWins[d.id] !== undefined ? prof.deckWins[d.id] : -1;
-        PJ.ART.drawDeckCard(ctx, d.id, dx, dy + (sel ? -3 : hov ? -1 : 0), cardW, cardH, {
-          selected: sel,
-          hovered: hov,
-          winStakeTier: winTier,
-          fontStack: FONT_STACK
-        });
-        addHit(dx, dy, cardW, cardH, () => {
-          game.api.setRunConfig({ deckId: d.id });
-          if (PJ.AUDIO) PJ.AUDIO.select(true);
-        }, true, {
-          title: d.name + (winTier >= 0 && D.STAKES[winTier] ? ' [' + D.STAKES[winTier].short + '已通关]' : ''),
-          lines: [d.desc]
-        });
+      const isChallengeMode = cfg.mode === 'challenge' && D.CHALLENGES && D.CHALLENGES.length > 0;
+      if (D.CHALLENGES && D.CHALLENGES.length > 0) {
+        const tw = pot ? 148 : 132;
+        const th = pot ? 28 : 26;
+        const ty = pot ? RM.y + 40 : RM.y + 10;
+        const t1x = pot ? cx - tw - 6 : RM.x + RM.w - tw * 2 - 30;
+        const t2x = pot ? cx + 6 : RM.x + RM.w - tw - 22;
+        button(t1x, ty, tw, th, '标准自由局', {
+          bg: '#232e42',
+          hoverBg: '#334155',
+          active: !isChallengeMode,
+          activeBg: '#1d5bbf',
+          size: pot ? 13 : 12,
+          inModal: true,
+          onClick: () => { game.api.setRunConfig({ mode: 'standard' }); if (PJ.AUDIO) PJ.AUDIO.select(true); }
+        }, game);
+        button(t2x, ty, tw, th, '特色挑战 (5)', {
+          bg: '#232e42',
+          hoverBg: '#334155',
+          active: isChallengeMode,
+          activeBg: '#7c3aed',
+          size: pot ? 13 : 12,
+          inModal: true,
+          onClick: () => { game.api.setRunConfig({ mode: 'challenge' }); if (PJ.AUDIO) PJ.AUDIO.select(true); }
+        }, game);
       }
 
-      const selDeck = (D.DECK_MAP && D.DECK_MAP[cfg.deckId]) || decks[0];
-      const deckDescY = pot ? RM.y + 266 : RM.y + 152;
-      const deckDescH = pot ? 44 : 34;
-      drawBox(RM.x + (pot ? 18 : 24), deckDescY, RM.w - (pot ? 36 : 48), deckDescH, '#0f1624', selDeck ? selDeck.accent : '#334155');
-      if (selDeck) {
+      if (isChallengeMode) {
+        const chList = D.CHALLENGES || [];
+        const selChId = cfg.challengeId || chList[0].id;
+        const secY = pot ? RM.y + 78 : RM.y + 48;
+        text('选择特色规则挑战局 (预设流派与特殊机制，固定牌组与难度)', RM.x + (pot ? 18 : 24), secY, { size: pot ? 13 : 12, color: '#e9d5ff', bold: true });
+
         if (pot) {
-          const dLine = selDeck.name + '：' + selDeck.desc;
-          const dWrapped = wrapText(dLine, RM.w - 56, 13, false);
-          for (let li = 0; li < Math.min(2, dWrapped.length); li++) {
-            text(dWrapped[li], RM.x + 28, deckDescY + (dWrapped.length === 1 ? 22 : 13 + li * 18), {
-              size: 13,
-              color: li === 0 ? selDeck.accent : P.textMain,
-              baseline: 'middle',
-              bold: li === 0
+          const cardW = RM.w - 36;
+          const cardH = 82;
+          const gapY = 8;
+          const startY = secY + 24;
+          for (let i = 0; i < chList.length; i++) {
+            const ch = chList[i];
+            const cy = startY + i * (cardH + gapY);
+            const sel = selChId === ch.id;
+            const hov = isHoveredRect(RM.x + 18, cy, cardW, cardH);
+            drawPanel(RM.x + 18, cy, cardW, cardH, {
+              bg: sel ? '#241b3d' : hov ? '#1c2436' : '#111824',
+              border: sel ? P.gold : hov ? ch.accent : ch.color,
+              shadow: false
             });
+            const deckTag = D.DECK_MAP && D.DECK_MAP[ch.deckId] ? D.DECK_MAP[ch.deckId].short : ch.deckId;
+            const stakeTag = D.STAKE_MAP && D.STAKE_MAP[ch.stakeId] ? D.STAKE_MAP[ch.stakeId].short : ch.stakeId;
+            text((i + 1) + '. ' + ch.name, RM.x + 30, cy + 10, { size: 15, color: sel ? P.gold : ch.accent, bold: true });
+            text(deckTag + ' · ' + stakeTag, RM.x + 18 + cardW - 12, cy + 12, { size: 12, color: P.textMuted, align: 'right', bold: true });
+            const dLines = wrapText(ch.desc, cardW - 24, 12, false);
+            for (let li = 0; li < Math.min(2, dLines.length); li++) {
+              text(dLines[li], RM.x + 30, cy + 34 + li * 18, { size: 12, color: P.textMain });
+            }
+            addHit(RM.x + 18, cy, cardW, cardH, () => {
+              game.api.setRunConfig({ challengeId: ch.id });
+              if (PJ.AUDIO) PJ.AUDIO.select(true);
+            }, true, { title: ch.name, lines: [ch.desc] });
           }
         } else {
-          text(selDeck.name + '：', RM.x + 36, deckDescY + 17, { size: 13, color: selDeck.accent, baseline: 'middle', bold: true });
-          text(selDeck.desc, RM.x + 114, deckDescY + 17, { size: 12, color: P.textMain, baseline: 'middle' });
+          const cols = 3;
+          const gapX = 10;
+          const gapY = 10;
+          const cardW = Math.floor((RM.w - 48 - gapX * 2) / cols);
+          const cardH = 118;
+          const startY = secY + 24;
+          for (let i = 0; i < chList.length; i++) {
+            const ch = chList[i];
+            const row = Math.floor(i / cols);
+            const col = i % cols;
+            const rowItems = row === 1 ? chList.length - cols : cols;
+            const rowW = rowItems * cardW + (rowItems - 1) * gapX;
+            const rowStartX = Math.round(cx - rowW / 2);
+            const chx = rowStartX + col * (cardW + gapX);
+            const chy = startY + row * (cardH + gapY);
+            const sel = selChId === ch.id;
+            const hov = isHoveredRect(chx, chy, cardW, cardH);
+            drawPanel(chx, chy + (sel ? -2 : 0), cardW, cardH, {
+              bg: sel ? '#241b3d' : hov ? '#1c2436' : '#111824',
+              border: sel ? P.gold : hov ? ch.accent : ch.color,
+              shadow: false
+            });
+            const deckTag = D.DECK_MAP && D.DECK_MAP[ch.deckId] ? D.DECK_MAP[ch.deckId].short : ch.deckId;
+            const stakeTag = D.STAKE_MAP && D.STAKE_MAP[ch.stakeId] ? D.STAKE_MAP[ch.stakeId].short : ch.stakeId;
+            text((i + 1) + '. ' + ch.name, chx + 12, chy + 10, { size: 14, color: sel ? P.gold : ch.accent, bold: true });
+            text(deckTag + ' · ' + stakeTag, chx + cardW - 10, chy + 12, { size: 10, color: P.textMuted, align: 'right' });
+            const dLines = wrapText(ch.desc, cardW - 22, 11, false);
+            for (let li = 0; li < Math.min(3, dLines.length); li++) {
+              text(dLines[li], chx + 12, chy + 34 + li * 16, { size: 11, color: P.textSub });
+            }
+            if (ch.startJokers && ch.startJokers.length > 0) {
+              const jNames = ch.startJokers.map((s) => (D.JOKER_MAP[s.id] ? D.JOKER_MAP[s.id].short : s.id)).join(' + ');
+              text('起始小丑: ' + jNames, chx + 12, chy + cardH - 22, { size: 10, color: '#fde047', bold: true });
+            }
+            addHit(chx, chy, cardW, cardH, () => {
+              game.api.setRunConfig({ challengeId: ch.id });
+              if (PJ.AUDIO) PJ.AUDIO.select(true);
+            }, true, { title: ch.name, lines: [ch.desc] });
+          }
         }
-      }
+      } else {
+        // Section 1: 8 Starting Decks (Landscape: 8x1; Portrait: 4x2)
+        const decks = D.DECKS || [];
+        text('1. 选择起始牌组', RM.x + (pot ? 18 : 24), RM.y + (pot ? 76 : 42), { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
+        const dCols = pot ? 4 : decks.length;
+        const cardW = pot ? 114 : 82;
+        const cardH = pot ? 84 : 82;
+        const gap = pot ? 8 : 8;
+        const rowW = dCols * cardW + Math.max(0, dCols - 1) * gap;
+        const startX = Math.round(cx - rowW / 2);
+        const deckY = RM.y + (pot ? 98 : 62);
+        for (let i = 0; i < decks.length; i++) {
+          const d = decks[i];
+          const col = i % dCols;
+          const row = Math.floor(i / dCols);
+          const dx = startX + col * (cardW + gap);
+          const dy = deckY + row * (cardH + gap);
+          const sel = cfg.deckId === d.id;
+          const hov = isHoveredRect(dx, dy, cardW, cardH);
+          const winTier = prof.deckWins && prof.deckWins[d.id] !== undefined ? prof.deckWins[d.id] : -1;
+          PJ.ART.drawDeckCard(ctx, d.id, dx, dy + (sel ? -3 : hov ? -1 : 0), cardW, cardH, {
+            selected: sel,
+            hovered: hov,
+            winStakeTier: winTier,
+            fontStack: FONT_STACK
+          });
+          addHit(dx, dy, cardW, cardH, () => {
+            game.api.setRunConfig({ deckId: d.id });
+            if (PJ.AUDIO) PJ.AUDIO.select(true);
+          }, true, {
+            title: d.name + (winTier >= 0 && D.STAKES[winTier] ? ' [' + D.STAKES[winTier].short + '已通关]' : ''),
+            lines: [d.desc]
+          });
+        }
 
-      // Section 2: 6 Stakes Ladder (Landscape: 6x1; Portrait: 3x2)
-      const stakes = D.STAKES || [];
-      const stakeSecY = pot ? RM.y + 328 : RM.y + 198;
-      text('2. 选择筹码难度 (难度规则逐级叠加)', RM.x + (pot ? 18 : 24), stakeSecY, { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
-      const sCols = pot ? 3 : stakes.length;
-      const stW = pot ? 156 : 112;
-      const stH = pot ? 62 : 54;
-      const stGap = pot ? 8 : 8;
-      const stRowW = sCols * stW + Math.max(0, sCols - 1) * stGap;
-      const stStartX = Math.round(cx - stRowW / 2);
-      const stY = stakeSecY + (pot ? 24 : 20);
-      for (let i = 0; i < stakes.length; i++) {
-        const st = stakes[i];
-        const col = i % sCols;
-        const row = Math.floor(i / sCols);
-        const sx = stStartX + col * (stW + stGap);
-        const sy = stY + row * (stH + stGap);
-        const sel = cfg.stakeId === st.id;
-        const hov = isHoveredRect(sx, sy, stW, stH);
-        drawPanel(sx, sy + (sel ? -2 : 0), stW, stH, {
-          bg: sel ? '#24324a' : hov ? '#1c2638' : '#111824',
-          border: sel ? P.gold : hov ? st.border : '#334155',
-          shadow: false
-        });
-        PJ.ART.drawStakeChip(ctx, st.id, sx + (pot ? 26 : 22), sy + Math.round(stH / 2) + (sel ? -2 : 0), pot ? 13 : 11, { selected: sel });
-        text(st.short, sx + (pot ? 48 : 40), sy + (pot ? 16 : 16) + (sel ? -2 : 0), { size: pot ? 15 : 13, color: sel ? P.gold : P.textMain, bold: true });
-        text('×' + st.targetMult.toFixed(2), sx + (pot ? 48 : 40), sy + (pot ? 37 : 33) + (sel ? -2 : 0), { size: pot ? 12 : 10, color: P.textMuted });
-        addHit(sx, sy, stW, stH, () => {
-          game.api.setRunConfig({ stakeId: st.id });
-          if (PJ.AUDIO) PJ.AUDIO.select(true);
-        }, true, { title: st.name, lines: [st.desc] });
-      }
-
-      const selStake = (D.STAKE_MAP && D.STAKE_MAP[cfg.stakeId]) || stakes[0];
-      const selStakeTextCol = selStake ? (selStake.id === 'black' ? selStake.border : selStake.color) : '#e2e8f0';
-      const stakeDescY = pot ? RM.y + 492 : RM.y + 280;
-      const stakeDescH = pot ? 48 : 34;
-      drawBox(RM.x + (pot ? 18 : 24), stakeDescY, RM.w - (pot ? 36 : 48), stakeDescH, '#0f1624', selStakeTextCol);
-      if (selStake) {
-        if (pot) {
-          const sLine = selStake.name + '：' + selStake.desc;
-          const sWrapped = wrapText(sLine, RM.w - 56, 13, false);
-          for (let li = 0; li < Math.min(2, sWrapped.length); li++) {
-            text(sWrapped[li], RM.x + 28, stakeDescY + (sWrapped.length === 1 ? 24 : 14 + li * 19), {
-              size: 13,
-              color: li === 0 ? selStakeTextCol : P.textMain,
-              baseline: 'middle',
-              bold: li === 0
-            });
+        const selDeck = (D.DECK_MAP && D.DECK_MAP[cfg.deckId]) || decks[0];
+        const deckDescY = pot ? RM.y + 280 : RM.y + 152;
+        const deckDescH = pot ? 42 : 34;
+        drawBox(RM.x + (pot ? 18 : 24), deckDescY, RM.w - (pot ? 36 : 48), deckDescH, '#0f1624', selDeck ? selDeck.accent : '#334155');
+        if (selDeck) {
+          if (pot) {
+            const dLine = selDeck.name + '：' + selDeck.desc;
+            const dWrapped = wrapText(dLine, RM.w - 56, 13, false);
+            for (let li = 0; li < Math.min(2, dWrapped.length); li++) {
+              text(dWrapped[li], RM.x + 28, deckDescY + (dWrapped.length === 1 ? 21 : 13 + li * 17), {
+                size: 13,
+                color: li === 0 ? selDeck.accent : P.textMain,
+                baseline: 'middle',
+                bold: li === 0
+              });
+            }
+          } else {
+            text(selDeck.name + '：', RM.x + 36, deckDescY + 17, { size: 13, color: selDeck.accent, baseline: 'middle', bold: true });
+            text(selDeck.desc, RM.x + 114, deckDescY + 17, { size: 12, color: P.textMain, baseline: 'middle' });
           }
-        } else {
-          text(selStake.name + '：', RM.x + 36, stakeDescY + 17, { size: 12, color: selStakeTextCol, baseline: 'middle', bold: true });
-          text(selStake.desc, RM.x + 132, stakeDescY + 17, { size: 12, color: P.textMain, baseline: 'middle' });
+        }
+
+        // Section 2: 6 Stakes Ladder (Landscape: 6x1; Portrait: 3x2)
+        const stakes = D.STAKES || [];
+        const stakeSecY = pot ? RM.y + 334 : RM.y + 198;
+        text('2. 选择筹码难度 (难度规则逐级叠加)', RM.x + (pot ? 18 : 24), stakeSecY, { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
+        const sCols = pot ? 3 : stakes.length;
+        const stW = pot ? 156 : 112;
+        const stH = pot ? 60 : 54;
+        const stGap = pot ? 8 : 8;
+        const stRowW = sCols * stW + Math.max(0, sCols - 1) * stGap;
+        const stStartX = Math.round(cx - stRowW / 2);
+        const stY = stakeSecY + (pot ? 22 : 20);
+        for (let i = 0; i < stakes.length; i++) {
+          const st = stakes[i];
+          const col = i % sCols;
+          const row = Math.floor(i / sCols);
+          const sx = stStartX + col * (stW + stGap);
+          const sy = stY + row * (stH + stGap);
+          const sel = cfg.stakeId === st.id;
+          const hov = isHoveredRect(sx, sy, stW, stH);
+          drawPanel(sx, sy + (sel ? -2 : 0), stW, stH, {
+            bg: sel ? '#24324a' : hov ? '#1c2638' : '#111824',
+            border: sel ? P.gold : hov ? st.border : '#334155',
+            shadow: false
+          });
+          PJ.ART.drawStakeChip(ctx, st.id, sx + (pot ? 26 : 22), sy + Math.round(stH / 2) + (sel ? -2 : 0), pot ? 13 : 11, { selected: sel });
+          text(st.short, sx + (pot ? 48 : 40), sy + (pot ? 15 : 16) + (sel ? -2 : 0), { size: pot ? 15 : 13, color: sel ? P.gold : P.textMain, bold: true });
+          text('×' + st.targetMult.toFixed(2), sx + (pot ? 48 : 40), sy + (pot ? 36 : 33) + (sel ? -2 : 0), { size: pot ? 12 : 10, color: P.textMuted });
+          addHit(sx, sy, stW, stH, () => {
+            game.api.setRunConfig({ stakeId: st.id });
+            if (PJ.AUDIO) PJ.AUDIO.select(true);
+          }, true, { title: st.name, lines: [st.desc] });
+        }
+
+        const selStake = (D.STAKE_MAP && D.STAKE_MAP[cfg.stakeId]) || stakes[0];
+        const selStakeTextCol = selStake ? (selStake.id === 'black' ? selStake.border : selStake.color) : '#e2e8f0';
+        const stakeDescY = pot ? RM.y + 494 : RM.y + 280;
+        const stakeDescH = pot ? 46 : 34;
+        drawBox(RM.x + (pot ? 18 : 24), stakeDescY, RM.w - (pot ? 36 : 48), stakeDescH, '#0f1624', selStakeTextCol);
+        if (selStake) {
+          if (pot) {
+            const sLine = selStake.name + '：' + selStake.desc;
+            const sWrapped = wrapText(sLine, RM.w - 56, 13, false);
+            for (let li = 0; li < Math.min(2, sWrapped.length); li++) {
+              text(sWrapped[li], RM.x + 28, stakeDescY + (sWrapped.length === 1 ? 23 : 13 + li * 18), {
+                size: 13,
+                color: li === 0 ? selStakeTextCol : P.textMain,
+                baseline: 'middle',
+                bold: li === 0
+              });
+            }
+          } else {
+            text(selStake.name + '：', RM.x + 36, stakeDescY + 17, { size: 12, color: selStakeTextCol, baseline: 'middle', bold: true });
+            text(selStake.desc, RM.x + 132, stakeDescY + 17, { size: 12, color: P.textMain, baseline: 'middle' });
+          }
         }
       }
 
       // Section 3: Seed Configuration
       const seedSecY = pot ? RM.y + 560 : RM.y + 328;
-      text(pot ? '3. 对局种子 (填同一种子复现相同发牌与商店)' : '3. 对局种子 (可选，填同一种子即可复现完全相同的抽牌与商店)', RM.x + (pot ? 18 : 24), seedSecY, { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
+      const seedTitle = isChallengeMode
+        ? (pot ? '对局种子 (可选，填同一种子复现挑战局)' : '对局种子 (可选，填同一种子即可复现完全相同的挑战抽牌与商店)')
+        : (pot ? '3. 对局种子 (填同一种子复现相同发牌与商店)' : '3. 对局种子 (可选，填同一种子即可复现完全相同的抽牌与商店)');
+      text(seedTitle, RM.x + (pot ? 18 : 24), seedSecY, { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
       const seedBoxY = seedSecY + (pot ? 26 : 20);
       const seedBoxH = pot ? 98 : 44;
       drawBox(RM.x + (pot ? 18 : 24), seedBoxY, RM.w - (pot ? 36 : 48), seedBoxH, '#0f1624', cfg.customSeed ? '#38bdf8' : '#334155');
@@ -3314,10 +3520,11 @@
       }
 
       // Launch / Cancel footer
+      const launchTxt = isChallengeMode ? '开始挑战  ▶' : '立即开打  ▶';
       if (pot) {
-        button(RM.x + 24, RM.y + RM.h - 122, RM.w - 48, 52, '立即开打  ▶', {
-          bg: '#15803d',
-          hoverBg: '#16a34a',
+        button(RM.x + 24, RM.y + RM.h - 122, RM.w - 48, 52, launchTxt, {
+          bg: isChallengeMode ? '#7c3aed' : '#15803d',
+          hoverBg: isChallengeMode ? '#9333ea' : '#16a34a',
           border: P.gold,
           size: 20,
           bold: true,
@@ -3335,9 +3542,9 @@
           onClick: () => game.api.openRunSetup(false)
         }, game);
       } else {
-        button(cx - 196, RM.y + RM.h - 58, 224, 42, '立即开打  ▶', {
-          bg: '#15803d',
-          hoverBg: '#16a34a',
+        button(cx - 196, RM.y + RM.h - 58, 224, 42, launchTxt, {
+          bg: isChallengeMode ? '#7c3aed' : '#15803d',
+          hoverBg: isChallengeMode ? '#9333ea' : '#16a34a',
           border: P.gold,
           size: 17,
           bold: true,
@@ -3710,17 +3917,20 @@
         }
         ctx.save();
         ctx.translate(drag.x + L.JOKER_W / 2, drag.y + L.JOKER_H / 2 - 4);
+        if (!reduced && drag.tilt) ctx.rotate(drag.tilt);
+        drag.tilt = (drag.tilt || 0) * 0.84;
         ctx.scale(1.07, 1.07);
         ctx.fillStyle = 'rgba(4, 7, 14, 0.56)';
         ctx.fillRect(-L.JOKER_W / 2 + 5, -L.JOKER_H / 2 + 10, L.JOKER_W, L.JOKER_H);
         PJ.ART.drawJokerCard(ctx, jk.id, -L.JOKER_W / 2, -L.JOKER_H / 2, L.JOKER_W, L.JOKER_H, {
           selected: true,
           hovered: true,
+          faceDown: !!jk.faceDown,
           edition: jk.edition,
           stickers: jk.stickers,
           perishRounds: jk.perishRounds,
           debuffed: !!(jk.debuffed || jk.bossDisabled),
-          liveBadge: live,
+          liveBadge: jk.faceDown ? null : live,
           liveBadgeColor: liveCol,
           liveBadgeBg: liveBg,
           time: game.realTime,
@@ -3737,6 +3947,8 @@
         const debuffed = boss ? PJ.POKER.isCardDebuffed(c, boss) : false;
         ctx.save();
         ctx.translate(drag.x + L.CARD_W / 2, drag.y + L.CARD_H / 2 - 6);
+        if (!reduced && drag.tilt) ctx.rotate(drag.tilt);
+        drag.tilt = (drag.tilt || 0) * 0.84;
         ctx.scale(1.07, 1.07);
         ctx.fillStyle = 'rgba(4, 7, 14, 0.56)';
         ctx.fillRect(-L.CARD_W / 2 + 5, -L.CARD_H / 2 + 10, L.CARD_W, L.CARD_H);
@@ -3790,7 +4002,7 @@
       (tip.lines || []).forEach((line) => {
         wrapText(line, maxInnerW, 12, false).forEach((wl) => wrappedLines.push(wl));
       });
-      if (isTouchTip) wrappedLines.push('（松手关闭预览）');
+      if (isTouchTip) wrappedLines.push(ui.touchTooltip && ui.touchTooltip.pinned ? '（轻点任意处关闭）' : '（松手关闭预览）');
 
       ctx.font = 'bold 13px ' + FONT_STACK;
       let contentW = ctx.measureText(tip.title).width;
@@ -3804,10 +4016,17 @@
       let tx;
       let ty;
       if (isTouchTip) {
-        // Position above the fingertip so the finger never obscures card details
-        tx = Math.max(8, Math.min(W - bw - 8, Math.round(anchorX - bw / 2)));
-        ty = Math.round(anchorY - bh - 26);
-        if (ty < 8) ty = Math.min(H - bh - 8, Math.round(anchorY + 28));
+        // Smart opposite-side docking in portrait so finger never obscures a single word!
+        if (isPortrait()) {
+          tx = Math.round((W - bw) / 2);
+          ty = anchorY < H * 0.48
+            ? Math.min(H - bh - 16, Math.round(H * 0.56))
+            : Math.max(18, Math.round(H * 0.24));
+        } else {
+          tx = Math.max(8, Math.min(W - bw - 8, Math.round(anchorX - bw / 2)));
+          ty = Math.round(anchorY - bh - 26);
+          if (ty < 8) ty = Math.min(H - bh - 8, Math.round(anchorY + 28));
+        }
       } else {
         tx = Math.round(anchorX + 14);
         ty = Math.round(anchorY + 16);
@@ -3821,6 +4040,25 @@
         const isHint = isTouchTip && i === wrappedLines.length - 1;
         text(wrappedLines[i], tx + 12, ty + 28 + i * 18, { size: isHint ? 10 : 12, color: isHint ? P.textMuted : P.textMain });
       }
+    }
+
+    function drawBossBanner(game) {
+      const b = game.bossBanner;
+      if (!b || game.state !== 'play') return;
+      const p = b.t / Math.max(0.01, b.dur);
+      const alpha = p < 0.14 ? p / 0.14 : p > 0.78 ? Math.max(0, (1 - p) / 0.22) : 1;
+      const slide = p < 0.14 ? (1 - p / 0.14) * -14 : 0;
+      const PS = L.PLAYED_STAGE;
+      const bw = Math.min(PS.w - 24, isPortrait() ? 460 : 500);
+      const bh = 62;
+      const bx = Math.round(PS.x + (PS.w - bw) / 2);
+      const by = Math.round(PS.y + (PS.h - bh) / 2 + slide);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      drawPanel(bx, by, bw, bh, { bg: b.bg || '#2b0e16', border: b.color || '#ef4444' });
+      text(b.title, bx + bw / 2, by + 13, { size: fitFontSize(b.title, bw - 24, 17, 13, true), color: '#ffd166', align: 'center', bold: true });
+      text(b.desc, bx + bw / 2, by + 38, { size: fitFontSize(b.desc, bw - 24, 13, 10, false), color: '#f8fafc', align: 'center' });
+      ctx.restore();
     }
 
     function drawPortraitHint(viewW, viewH, oy) {
@@ -3902,14 +4140,16 @@
 
       if (PJ.FX) PJ.FX.draw(ctx, game, 'cards-over');
       if (PJ.VFX) {
+        if (PJ.VFX.drawTableEffects) PJ.VFX.drawTableEffects(ctx, game.vfx, game.realTime, !!(game.settings && game.settings.highContrastSuits));
         PJ.VFX.drawFlyCards(ctx, game.vfx, game.realTime);
         PJ.VFX.drawParticles(ctx, game.vfx);
       }
 
-      // Layer 6: Top Controls, Floating Action Bars & Lifted Drag Card
+      // Layer 6: Top Controls, Floating Action Bars, Boss Banner & Lifted Drag Card
       drawTopControls(game);
       drawJokerActionBar(game);
       drawConsumableActionBar(game);
+      drawBossBanner(game);
       drawDraggedOverlay(game);
       if (PJ.FX) PJ.FX.draw(ctx, game, 'over');
       drawPopups(game);

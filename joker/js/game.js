@@ -81,15 +81,22 @@
       settings: loadSettings(),
       deckId: 'red',
       stakeId: 'white',
+      challengeId: null,
       seed: 'PIXELJKR',
       seeded: false,
       rng: PJ.RNG ? PJ.RNG.createRng('PIXELJKR') : { next: Math.random, shuffle, pick: pickOne, getState: () => 1, setState: () => {} },
-      runConfig: { deckId: 'red', stakeId: 'white', customSeed: '' },
+      runConfig: { mode: 'standard', deckId: 'red', stakeId: 'white', challengeId: 'glass_master', customSeed: '' },
       showRunSetup: false,
       showCollection: false,
       collectionTab: 'jokers', // jokers | tarots | spectrals | vouchers | bosses | stats
       collectionPage: 0,
       bossDisabledJokerIdx: -1,
+      tarotsUsedCount: 0,
+      grosMichelExtinct: false,
+      lastUsedConsumable: null,
+      roundPlayedHandTypes: [],
+      bossBanner: null,
+      cashoutSoundStep: 0,
       runEndedRecorded: false,
       lastBuildTitle: null,
       lastRunMedal: null,
@@ -215,7 +222,38 @@
       return 2 + (game.vouchers.has('crystal_ball') ? 1 : 0) + neg;
     }
 
+    function getChallengeDef() {
+      return (game.challengeId && D.CHALLENGE_MAP && D.CHALLENGE_MAP[game.challengeId]) || null;
+    }
+
+    // Resolve all active joker slots including Blueprint & Brainstorm copy chains
+    function getEffectiveJokerSlots(predicate) {
+      if (!PJ.POKER || !PJ.POKER.normalizeJokerEntries || !PJ.POKER.resolveEffectiveJoker) {
+        const fallback = [];
+        for (let i = 0; i < game.jokers.length; i++) {
+          const jk = game.jokers[i];
+          const def = D.JOKER_MAP[jk.id];
+          if (!jk.debuffed && !jk.bossDisabled && def && predicate(def, jk, i)) {
+            fallback.push({ slotIndex: i, joker: jk, def, isCopy: false });
+          }
+        }
+        return fallback;
+      }
+      const entries = PJ.POKER.normalizeJokerEntries(game.jokers);
+      const out = [];
+      for (let i = 0; i < entries.length; i++) {
+        if (entries[i].debuffed) continue;
+        const rj = PJ.POKER.resolveEffectiveJoker(entries, i);
+        if (rj && rj.def && predicate(rj.def, game.jokers[i], i, rj)) {
+          out.push({ slotIndex: i, joker: game.jokers[i], def: rj.def, sourceIndex: rj.sourceIndex, isCopy: rj.isCopy });
+        }
+      }
+      return out;
+    }
+
     function getBaseHands() {
+      const ch = getChallengeDef();
+      if (ch && ch.handsOverride !== undefined) return Math.max(1, ch.handsOverride);
       return Math.max(
         1,
         4 +
@@ -238,11 +276,21 @@
     }
 
     function getBaseHandLimit() {
+      const ch = getChallengeDef();
+      let jokerDelta = 0;
+      for (let i = 0; i < game.jokers.length; i++) {
+        const jk = game.jokers[i];
+        if (jk.debuffed || jk.bossDisabled) continue;
+        const def = D.JOKER_MAP[jk.id];
+        if (def && def.handLimitDelta) jokerDelta += def.handLimitDelta;
+      }
       return Math.max(
         3,
         8 +
           (game.vouchers.has('paint_brush') ? 1 : 0) +
-          (game.vouchers.has('palette') ? 1 : 0) -
+          (game.vouchers.has('palette') ? 1 : 0) +
+          (ch && ch.handDelta ? ch.handDelta : 0) +
+          jokerDelta -
           game.handSizePenalty
       );
     }
@@ -316,6 +364,7 @@
         perishRounds: stList.includes('perishable') ? 5 : 0,
         debuffed: false,
         bossDisabled: false,
+        faceDown: false,
         shake: 0.2,
         scale: 1.2,
         vScale: 0,
@@ -330,6 +379,12 @@
       game.bossDisabledJokerIdx = -1;
       for (let i = 0; i < game.jokers.length; i++) {
         game.jokers[i].bossDisabled = false;
+      }
+    }
+
+    function clearBossFaceDown() {
+      for (let i = 0; i < game.jokers.length; i++) {
+        game.jokers[i].faceDown = false;
       }
     }
 
@@ -499,8 +554,10 @@
 
     function getBlindInfo(idx) {
       const stake = getStakeDef();
+      const ch = getChallengeDef();
       const deckMult = game.deckId === 'plasma' ? 2 : 1;
-      const base = D.getAnteBase(game.ante, (stake.targetMult || 1) * deckMult);
+      const chMult = ch && ch.targetMult ? ch.targetMult : 1;
+      const base = D.getAnteBase(game.ante, (stake.targetMult || 1) * deckMult * chMult);
       const boss = D.BOSS_MAP[game.anteBossId];
       if (idx === 0) {
         return {
@@ -714,13 +771,13 @@
       const def = D.HANDS[handId];
       if (!def) return;
       if (def.secret) game.unlockedSecretHands.add(handId);
-      game.levels[handId] = (game.levels[handId] || 1) + 1;
+      const prevLv = game.levels[handId] || 1;
+      game.levels[handId] = prevLv + 1;
       const tc = L ? L.tableCenter() : { x: 592, y: 240 };
       const px = x !== undefined ? x : tc.x;
       const py = y !== undefined ? y : tc.y;
-      fx('power-star', px, py + 14, { scale: 0.95, rate: 1.35, layer: 'over', blend: 'lighter' });
       if (game.vfx && PJ.VFX) PJ.VFX.starDust(game.vfx, px, py);
-      spawnPopup(px, py - 24, def.name + ' Lv.' + game.levels[handId], '#ffd166', {
+      spawnPopup(px, py - 24, def.name + ' Lv.' + prevLv + ' → Lv.' + game.levels[handId], '#ffd166', {
         bg: '#0c2d57',
         border: '#38bdf8',
         big: true
@@ -775,6 +832,12 @@
 
     function setRunConfig(partial) {
       if (!partial || typeof partial !== 'object') return;
+      if (partial.mode === 'standard' || partial.mode === 'challenge') {
+        game.runConfig.mode = partial.mode;
+      }
+      if (partial.challengeId && (!D.CHALLENGE_MAP || D.CHALLENGE_MAP[partial.challengeId])) {
+        game.runConfig.challengeId = partial.challengeId;
+      }
       if (partial.deckId && (!D.DECK_MAP || D.DECK_MAP[partial.deckId])) {
         game.runConfig.deckId = partial.deckId;
       }
@@ -812,26 +875,41 @@
 
     function startNewRun(opts) {
       const o = opts || {};
-      const deckId = o.deckId || game.runConfig.deckId || 'red';
-      const stakeId = o.stakeId || game.runConfig.stakeId || 'white';
+      const reqChId = o.challengeId !== undefined
+        ? o.challengeId
+        : game.runConfig.mode === 'challenge'
+        ? game.runConfig.challengeId
+        : null;
+      const chDef = reqChId && D.CHALLENGE_MAP && D.CHALLENGE_MAP[reqChId] ? D.CHALLENGE_MAP[reqChId] : null;
+      const deckId = chDef ? chDef.deckId : (o.deckId || game.runConfig.deckId || 'red');
+      const stakeId = chDef ? chDef.stakeId : (o.stakeId || game.runConfig.stakeId || 'white');
       const rawSeed = o.seed !== undefined ? o.seed : game.runConfig.customSeed;
       const normSeed = PJ.RNG ? PJ.RNG.normalizeSeed(rawSeed) : String(rawSeed || '').trim().toUpperCase().slice(0, 8);
       const isSeeded = normSeed.length > 0;
       const finalSeed = isSeeded ? normSeed : PJ.RNG ? PJ.RNG.randomSeedCode() : 'PIXELJKR';
 
+      game.challengeId = chDef ? chDef.id : null;
       game.deckId = D.DECK_MAP && D.DECK_MAP[deckId] ? deckId : 'red';
       game.stakeId = D.STAKE_MAP && D.STAKE_MAP[stakeId] ? stakeId : 'white';
       game.seed = finalSeed;
       game.seeded = isSeeded;
       game.rng = PJ.RNG ? PJ.RNG.createRng(finalSeed) : { next: Math.random, shuffle, pick: pickOne, getState: () => 1, setState: () => {} };
-      game.runConfig.deckId = game.deckId;
-      game.runConfig.stakeId = game.stakeId;
+      if (!chDef) {
+        game.runConfig.deckId = game.deckId;
+        game.runConfig.stakeId = game.stakeId;
+      }
 
       game.endless = false;
       game.runEndedRecorded = false;
       game.lastBuildTitle = null;
       game.lastRunMedal = null;
       game.bossDisabledJokerIdx = -1;
+      game.tarotsUsedCount = 0;
+      game.grosMichelExtinct = false;
+      game.lastUsedConsumable = null;
+      game.roundPlayedHandTypes = [];
+      game.bossBanner = null;
+      game.cashoutSoundStep = 0;
       game.ante = 1;
       game.blindIdx = 0;
       game.vouchers = new Set();
@@ -840,8 +918,15 @@
       game.blindTags = rollAnteSkipTags();
       game.skippedBlinds = [false, false];
       game.activeTags = [];
-      game.money = game.deckId === 'yellow' ? 14 : 4;
+      game.money = chDef && chDef.startMoney !== undefined ? chDef.startMoney : (game.deckId === 'yellow' ? 14 : 4);
       game.jokers = [];
+      if (chDef && Array.isArray(chDef.startJokers)) {
+        chDef.startJokers.forEach((spec, idx) => {
+          const slot = L ? L.jokerSlotPos(idx, 5) : { x: 264 };
+          game.jokers.push(makeJokerInstance(spec.id, spec.edition || null, slot.x, spec.stickers || []));
+        });
+        syncJokerPositions(true);
+      }
       game.consumables = [];
       if (game.deckId === 'ghost') {
         addConsumable('spectral', 'aura');
@@ -851,6 +936,26 @@
       game.glassBrokenCount = 0;
       resetLevels();
       game.masterDeck = createStandardMasterDeck(game.deckId);
+      if (chDef && chDef.halfDeck) {
+        // Keep 26 distinct cards (one S + one H per rank 2..A)
+        const kept = [];
+        const seen = new Set();
+        for (let i = 0; i < game.masterDeck.length; i++) {
+          const mc = game.masterDeck[i];
+          const key = mc.suit + '_' + mc.rank;
+          if (!seen.has(key)) {
+            seen.add(key);
+            kept.push(mc);
+          }
+        }
+        game.masterDeck = kept;
+      }
+      if (chDef && chDef.glassCount > 0) {
+        const pool = rngShuffle(game.masterDeck.slice());
+        for (let i = 0; i < Math.min(chDef.glassCount, pool.length); i++) {
+          pool[i].enhancement = 'glass';
+        }
+      }
       game.deck = [];
       game.hand = [];
       game.playedCards = [];
@@ -873,6 +978,8 @@
       if (game.vfx) {
         game.vfx.particles = [];
         game.vfx.flyCards = [];
+        game.vfx.ghostCards = [];
+        game.vfx.arcs = [];
         game.vfx.onFire = false;
       }
       game.roundRoll = null;
@@ -891,12 +998,19 @@
 
       game.deckId = data.deckId || 'red';
       game.stakeId = data.stakeId || 'white';
+      game.challengeId = data.challengeId || null;
       game.seed = data.seed || 'PIXELJKR';
       game.seeded = !!data.seeded;
       game.rng = PJ.RNG
         ? PJ.RNG.createRng(typeof data.rngState === 'number' ? data.rngState : game.seed)
         : { next: Math.random, shuffle, pick: pickOne, getState: () => 1, setState: () => {} };
       game.bossDisabledJokerIdx = typeof data.bossDisabledJokerIdx === 'number' ? data.bossDisabledJokerIdx : -1;
+      game.tarotsUsedCount = Number(data.tarotsUsedCount) || 0;
+      game.grosMichelExtinct = !!data.grosMichelExtinct;
+      game.lastUsedConsumable = data.lastUsedConsumable ? { ...data.lastUsedConsumable } : null;
+      game.roundPlayedHandTypes = Array.isArray(data.roundPlayedHandTypes) ? data.roundPlayedHandTypes.slice() : [];
+      game.bossBanner = null;
+      game.cashoutSoundStep = 99;
       game.runEndedRecorded = false;
       game.lastBuildTitle = null;
       game.lastRunMedal = null;
@@ -967,6 +1081,7 @@
         inst.perishRounds = raw.perishRounds !== undefined ? raw.perishRounds : inst.perishRounds;
         inst.debuffed = !!raw.debuffed;
         inst.bossDisabled = !!raw.bossDisabled;
+        inst.faceDown = !!raw.faceDown;
         inst.scale = 1;
         inst.shake = 0;
         inst.flash = 0;
@@ -1267,9 +1382,25 @@
 
     function spawnPopup(x, y, text, color, opts) {
       const o = opts || {};
+      let px = x;
+      let py = y;
+      // Stagger overlapping popups during rapid retriggers so pill badges fan out with zero vertical clip
+      let nearCount = 0;
+      for (let i = game.popups.length - 1; i >= 0; i--) {
+        const p = game.popups[i];
+        if (p.life > p.maxLife - 0.44 && Math.abs(p.x - px) < 52 && Math.abs(p.y - py) < 30) {
+          nearCount++;
+        }
+      }
+      if (nearCount > 0) {
+        const dir = nearCount % 2 === 1 ? 1 : -1;
+        px += dir * Math.min(26, 10 + (nearCount - 1) * 5);
+        py += (o.vy > 0 ? 1 : -1) * Math.min(78, nearCount * 26);
+      }
+      const maxLife = o.life || 0.86;
       game.popups.push({
-        x,
-        y,
+        x: px,
+        y: py,
         vy: o.vy !== undefined ? o.vy : -30,
         text,
         color,
@@ -1277,8 +1408,8 @@
         border: o.border || '#090c12',
         big: !!o.big,
         scale: 0.4,
-        life: o.life || 0.86,
-        maxLife: o.life || 0.86
+        life: maxLife,
+        maxLife
       });
     }
 
@@ -1303,6 +1434,7 @@
       game.handLimit = Math.max(3, getBaseHandLimit() + (boss && boss.handDelta ? boss.handDelta : 0));
       game.handsPlayedInRound = 0;
       game.discardsUsedInRound = 0;
+      game.roundPlayedHandTypes = [];
       game.deck = buildRoundDeck();
       game.hand = [];
       game.playedCards = [];
@@ -1313,29 +1445,49 @@
       game.fx = [];
       game.roundRoll = null;
       clearBossDisabled();
+      clearBossFaceDown();
 
       if (rawB && hasActiveChicot() && L) {
         const tc = L.tableCenter();
-        spawnPopup(tc.x, L.PLAYED_STAGE.y + 18, '奇科封印了 Boss!', '#c084fc', { bg: '#2e1065', border: '#e879f9', big: true });
+        game.bossBanner = {
+          title: '★ 奇科已封印 Boss: ' + rawB.name,
+          desc: '本回合 Boss 负面效果全部无效',
+          color: '#a855f7',
+          bg: '#241038',
+          t: 0,
+          dur: 1.05
+        };
+        if (game.vfx && PJ.VFX) PJ.VFX.burstBossSigil(game.vfx, tc.x, L.PLAYED_STAGE.y + L.PLAYED_STAGE.h / 2, '#c084fc');
+        if (PJ.AUDIO && PJ.AUDIO.foil) PJ.AUDIO.foil();
       } else if (boss && L) {
         const tc = L.tableCenter();
-        fx('hex-sigil', tc.x, tc.y + 38, {
-          scale: 1.5,
-          rate: 1.5,
-          layer: 'under',
-          blend: 'lighter',
-          alpha: 0.88
-        });
+        game.bossBanner = {
+          title: '⚠ BOSS 降临: ' + boss.name,
+          desc: boss.desc,
+          color: '#ef4444',
+          bg: '#2b0e16',
+          t: 0,
+          dur: 1.15
+        };
+        if (PJ.AUDIO && PJ.AUDIO.bossIntro) PJ.AUDIO.bossIntro();
         if (game.vfx && PJ.VFX) {
+          PJ.VFX.burstBossSigil(game.vfx, tc.x, L.PLAYED_STAGE.y + L.PLAYED_STAGE.h / 2, '#ef4444');
           PJ.VFX.shake(game.vfx, 5, 0.3, isReduced());
           PJ.VFX.flash(game.vfx, '#e63946', 0.16, 0.22, isReduced());
         }
-        if (boss.shuffleJokers && game.jokers.length > 1) {
-          rngShuffle(game.jokers);
+        if (boss.shuffleJokers && game.jokers.length > 0) {
+          if (game.jokers.length > 1) rngShuffle(game.jokers);
+          if (boss.flipJokers) {
+            for (let ji = 0; ji < game.jokers.length; ji++) {
+              game.jokers[ji].faceDown = true;
+            }
+          }
           syncJokerPositions(false);
-          spawnPopup(tc.x, L.PLAYED_STAGE.y + 12, '琥珀橡果打乱了小丑!', '#fbbf24', { bg: '#451a03', border: '#f59e0b', big: true });
+          spawnPopup(tc.x, L.PLAYED_STAGE.y + 12, '琥珀橡果翻面打乱了小丑!', '#fbbf24', { bg: '#451a03', border: '#f59e0b', big: true });
         }
         applyCrimsonHeart();
+      } else {
+        game.bossBanner = null;
       }
 
       enqueueDeal(game.handLimit, () => {
@@ -1444,63 +1596,22 @@
       return game.discardsLeft > 0 && game.selectedIds.size > 0 && game.selectedIds.size <= 5;
     }
 
-    function igniteOnFire() {
-      if (game.vfx && game.vfx.onFire) return;
-      if (game.vfx) game.vfx.onFire = true;
-      if (!L) return;
-
-      const chA = L.chipsBoxAnchor();
-      const muA = L.multBoxAnchor();
-      const isP = !!(L.isPortrait && L.isPortrait());
-      fx('flame-pillar', chA.x, chA.y + (isP ? 14 : 22), {
-        scale: isP ? 0.34 : 0.46,
-        rate: 1.25,
-        from: 20,
-        to: 96,
-        layer: 'sidebar',
-        blend: 'lighter',
-        loop: true,
-        tag: 'onfire',
-        alpha: 0.85
-      });
-      fx('flame-pillar', muA.x, muA.y + (isP ? 14 : 22), {
-        scale: isP ? 0.36 : 0.5,
-        rate: 1.35,
-        from: 42,
-        to: 112,
-        layer: 'sidebar',
-        blend: 'lighter',
-        loop: true,
-        tag: 'onfire',
-        alpha: 0.9
-      });
-
-      if (game.playedCards.length > 0) {
-        const xs = game.playedCards.map((c) => c.tx);
-        const left = Math.max(L.PLAYED_STAGE.x + 8, Math.min(...xs) - 18);
-        const right = Math.min(L.PLAYED_STAGE.x + L.PLAYED_STAGE.w - 8, Math.max(...xs) + L.CARD_W + 18);
-        const baseY = L.PLAYED_STAGE.y + L.PLAYED_STAGE.h - 4;
-        const pillar = {
-          scale: isP ? 0.56 : 0.68,
-          rate: 1.35,
-          from: 18,
-          to: 98,
-          layer: 'cards-under',
-          blend: 'lighter',
-          loop: true,
-          tag: 'onfire',
-          alpha: 0.88
-        };
-        fx('flame-pillar', left, baseY, pillar);
-        fx('flame-pillar', right, baseY, { ...pillar, from: 38, to: 114, flipX: true });
-      }
+    function igniteOnFire(ratio) {
+      if (!game.vfx) return;
+      const pwr = ratio && ratio > 1 ? Math.min(1.45, 0.95 + Math.log10(ratio + 1) * 0.35) : 1;
+      game.vfx.onFirePower = Math.max(game.vfx.onFirePower || 1, pwr);
+      if (game.vfx.onFire) return;
+      game.vfx.onFire = true;
     }
 
     function finishRoundOutcome() {
       if (PJ.FX) PJ.FX.stopTag(game, 'onfire');
-      if (game.vfx) game.vfx.onFire = false;
+      if (game.vfx) {
+        game.vfx.onFire = false;
+        game.vfx.onFirePower = 1;
+      }
 
-      // Apply pending post-hand masterDeck mutations (Glass shatters, Hiker, Vampire)
+      // Apply pending post-hand masterDeck mutations (Glass shatters, Hiker, Vampire, Midas)
       if (game.pendingOutcome && game.pendingOutcome.res && !game.pendingOutcome.mutationsApplied) {
         applyScoreMutations(game.pendingOutcome.res);
         game.pendingOutcome.mutationsApplied = true;
@@ -1515,18 +1626,19 @@
       if (game.roundScore >= game.targetScore) {
         if (PJ.AUDIO) PJ.AUDIO.win();
         const tc = L ? L.tableCenter() : { x: 592, y: 268 };
-        fx('firework-burst', tc.x - 190, 180, { scale: 0.78, rate: 1.35, layer: 'over', blend: 'lighter' });
-        fx('firework-burst', tc.x + 190, 172, { scale: 0.78, rate: 1.35, delay: 0.22, layer: 'over', blend: 'lighter' });
-        fx('firework-burst', tc.x, 128, { scale: 0.72, rate: 1.35, delay: 0.44, layer: 'over', blend: 'lighter' });
+        const isP = !!(L && L.isPortrait && L.isPortrait());
         if (game.vfx && PJ.VFX) {
+          PJ.VFX.burstWinConfetti(game.vfx, tc.x, isP ? 460 : 210, isP ? 320 : 480);
           PJ.VFX.shake(game.vfx, 5.5, 0.3, isReduced());
           PJ.VFX.flash(game.vfx, '#ffd166', 0.2, 0.2, isReduced());
         }
 
         clearBossDisabled();
+        clearBossFaceDown();
 
-        // End-of-round held cards (Gold Card +$3, Blue Seal Planet spawn) + Golden Joker + Egg + Investment Tag + Stake Stickers
-        const mimeCount = game.jokers.filter((j) => j.id === 'mime' && !j.debuffed).length;
+        // End-of-round held cards (Gold Card +$3, Blue Seal Planet spawn) — Mime is now Blueprint/Brainstorm copyable!
+        const mimeSlots = getEffectiveJokerSlots((def) => def.id === 'mime');
+        const mimeCount = mimeSlots.length;
         let goldBonus = 0;
         for (let i = 0; i < game.hand.length; i++) {
           const hc = game.hand[i];
@@ -1540,14 +1652,24 @@
           }
         }
 
+        // Golden Joker is now Blueprint/Brainstorm copyable too!
         let jokerBonus = 0;
+        const goldSlots = getEffectiveJokerSlots((def) => !!def.roundEndMoney);
+        goldSlots.forEach((s) => { jokerBonus += s.def.roundEndMoney; });
+
+        const oddsMult = PJ.POKER ? (PJ.POKER.extractRules(game.jokers).oddsMult || 1) : 1;
         let rentalFee = 0;
+        const extinctIndices = [];
         for (let i = 0; i < game.jokers.length; i++) {
           const jk = game.jokers[i];
           const def = D.JOKER_MAP[jk.id];
           if (!jk.debuffed) {
-            if (def && def.roundEndMoney) jokerBonus += def.roundEndMoney;
             if (def && def.roundEndSellBonus) jk.sellBonus = (jk.sellBonus || 0) + def.roundEndSellBonus;
+            // Gros Michel (1/6) / Cavendish (1/1000) extinction roll (eternal cannot be destroyed)
+            const isEternal = !!(jk.stickers && jk.stickers.includes('eternal'));
+            if (!isEternal && def && def.extinctChance && rand() < Math.min(1, def.extinctChance * oddsMult)) {
+              extinctIndices.push(i);
+            }
           }
           // Perishable sticker countdown
           if (jk.stickers && jk.stickers.includes('perishable') && !jk.debuffed) {
@@ -1563,6 +1685,25 @@
             rentalFee += 3;
           }
         }
+
+        // Remove extinct bananas right-to-left
+        for (let ei = extinctIndices.length - 1; ei >= 0; ei--) {
+          const idx = extinctIndices[ei];
+          const jk = game.jokers[idx];
+          const def = D.JOKER_MAP[jk.id];
+          const slot = L ? L.jokerSlotPos(idx, Math.max(5, game.jokers.length)) : { cx: 300, cy: 76, y: 26, h: 100 };
+          if (def && def.unlocksCavendish) game.grosMichelExtinct = true;
+          game.jokers.splice(idx, 1);
+          if (game.vfx && PJ.VFX) PJ.VFX.burstPoof(game.vfx, slot.cx, slot.cy, '#fde047');
+          if (PJ.AUDIO && PJ.AUDIO.nope) PJ.AUDIO.nope();
+          spawnPopup(slot.cx, slot.y + slot.h + 6, (def ? def.short : '香蕉') + ' 绝种!', '#fde047', {
+            bg: '#422006',
+            border: '#facc15',
+            big: true,
+            vy: 18
+          });
+        }
+        if (extinctIndices.length > 0) syncJokerPositions(false);
 
         let tagBonus = 0;
         if (game.blindIdx === 2) {
@@ -1592,6 +1733,7 @@
           total: totalEarn
         };
         game.cashoutRevealT = 0;
+        game.cashoutSoundStep = 0;
         setState('cashout');
         game.phase = 'select';
         game.pendingOutcome = null;
@@ -1601,6 +1743,7 @@
 
       if (game.handsLeft <= 0 || (game.hand.length === 0 && game.deck.length === 0)) {
         clearBossDisabled();
+        clearBossFaceDown();
         if (PJ.AUDIO) PJ.AUDIO.lose();
         setState('gameover');
         game.phase = 'select';
@@ -1629,6 +1772,13 @@
     }
 
     function applyScoreMutations(res) {
+      // Midas Mask gold conversions -> sync to masterDeck
+      if (res.midasCardIds && res.midasCardIds.length > 0) {
+        res.midasCardIds.forEach((cid) => {
+          const c = game.playedCards.find((x) => x.id === cid);
+          if (c) syncCardToMaster(c);
+        });
+      }
       // Vampire stripped enhancements -> sync to masterDeck
       if (res.strippedCardIds && res.strippedCardIds.length > 0) {
         res.strippedCardIds.forEach((cid) => {
@@ -1643,7 +1793,7 @@
           if (mc) mc.extraChips = (mc.extraChips || 0) + u.add;
         });
       }
-      // Glass shatter -> permanently destroy from masterDeck & increment glassBrokenCount
+      // Glass shatter -> permanently destroy from masterDeck & burst sharp glass shards!
       if (res.shatterCardIds && res.shatterCardIds.length > 0) {
         if (PJ.AUDIO && PJ.AUDIO.shatter) PJ.AUDIO.shatter();
         res.shatterCardIds.forEach((cid) => {
@@ -1652,7 +1802,7 @@
             game.glassBrokenCount++;
             const cw = L ? L.CARD_W : 68;
             const ch = L ? L.CARD_H : 96;
-            fx('poof', c.tx + cw / 2, c.ty + ch / 2, { scale: 0.72, rate: 1.5, layer: 'cards-over' });
+            if (game.vfx && PJ.VFX) PJ.VFX.burstGlass(game.vfx, c.tx + cw / 2, c.ty + ch / 2);
             spawnPopup(c.tx + cw / 2, c.ty, '玻璃碎裂!', '#bae6fd', { bg: '#1e293b', border: '#38bdf8' });
             removeMasterCard(c.masterId);
           }
@@ -1677,16 +1827,19 @@
       game.previewScoringIds.clear();
       game.playedCards = sel;
 
-      // DNA Joker: first hand of round with exactly 1 card -> permanently clone & add to hand!
+      // DNA Joker (Blueprint & Brainstorm copyable!): first hand of round with exactly 1 card -> permanently clone & add to hand!
       const tcPlay = L ? L.tableCenter() : { x: 592, y: 268 };
       const stageTopY = L ? L.PLAYED_STAGE.y : 174;
       if (game.handsPlayedInRound === 0 && sel.length === 1) {
-        const dnaCount = game.jokers.filter((j) => j.id === 'dna' && !j.debuffed && !j.bossDisabled).length;
-        for (let d = 0; d < dnaCount; d++) {
+        const dnaSlots = getEffectiveJokerSlots((def) => !!def.onFirstSinglePlay);
+        dnaSlots.forEach((entry) => {
           addCardToMaster(sel[0], game.hand);
-          spawnPopup(tcPlay.x, stageTopY - 12, 'DNA 克隆!', '#67e8f9', { bg: '#0c273b', border: '#38bdf8', big: true });
-        }
-        if (dnaCount > 0 && (game.sortMode === 'rank' || game.sortMode === 'suit')) sortHand(game.sortMode);
+          entry.joker.scale = 1.24;
+          entry.joker.flash = 0.8;
+          const jSlot = L ? L.jokerSlotPos(entry.slotIndex, Math.max(5, game.jokers.length)) : { cx: tcPlay.x, y: 26, h: 100 };
+          spawnPopup(jSlot.cx, jSlot.y + jSlot.h + 6, entry.isCopy ? '复制 DNA!' : 'DNA 克隆!', '#67e8f9', { bg: '#0c273b', border: '#38bdf8', big: true, vy: 18 });
+        });
+        if (dnaSlots.length > 0 && (game.sortMode === 'rank' || game.sortMode === 'suit')) sortHand(game.sortMode);
       }
       game.handsPlayedInRound++;
 
@@ -1715,9 +1868,25 @@
       layoutHand();
       layoutPlayed();
 
+      const preRules = PJ.POKER.extractRules(game.jokers);
+      const preEval = PJ.POKER.evaluateHand(sel, preRules);
+
+      // Space Joker (Blueprint & Brainstorm copyable! + Oops! All 6s): 1/4 chance to level up played hand before scoring
+      const spaceSlots = getEffectiveJokerSlots((def) => !!def.onPlayUpgradeChance);
+      if (spaceSlots.length > 0) {
+        const oddsMult = preRules.oddsMult || 1;
+        spaceSlots.forEach((entry) => {
+          if (rand() < Math.min(1, entry.def.onPlayUpgradeChance * oddsMult)) {
+            entry.joker.scale = 1.24;
+            entry.joker.flash = 0.8;
+            const jSlot = L ? L.jokerSlotPos(entry.slotIndex, Math.max(5, game.jokers.length)) : { cx: tcPlay.x, y: 26, h: 100 };
+            levelUpHand(preEval.type, jSlot.cx, jSlot.y + jSlot.h + 24);
+          }
+        });
+      }
+
       // Arm Boss: downgrade played hand type by 1 level (min Lv.1) before scoring
       if (bossNow && bossNow.downgradeHand) {
-        const preEval = PJ.POKER.evaluateHand(sel, PJ.POKER.extractRules(game.jokers));
         if ((game.levels[preEval.type] || 1) > 1) {
           game.levels[preEval.type]--;
           spawnPopup(tcPlay.x, stageTopY + 20, '手臂降级: ' + D.HANDS[preEval.type].name + ' Lv.' + game.levels[preEval.type], '#93c5fd', {
@@ -1740,27 +1909,34 @@
         handPlayCounts: game.handPlayCounts,
         masterDeck: game.masterDeck,
         glassBrokenCount: game.glassBrokenCount,
+        tarotsUsedCount: game.tarotsUsedCount,
+        roundPlayedHandTypes: game.roundPlayedHandTypes,
         rng: () => rand()
       });
 
-      game.lastPlayedHandType = res.type;
-      game.handPlayCounts[res.type] = (game.handPlayCounts[res.type] || 0) + 1;
-      if (D.HANDS[res.type] && D.HANDS[res.type].secret) {
-        game.unlockedSecretHands.add(res.type);
-      }
-      if (PJ.PROFILE) {
-        PJ.PROFILE.recordHandPlayed(res.type, res.total, game.ante, game.seeded, game._profileStorage || game._storage);
+      if (!res.blockedByBoss) {
+        game.roundPlayedHandTypes.push(res.type);
+        game.lastPlayedHandType = res.type;
+        game.handPlayCounts[res.type] = (game.handPlayCounts[res.type] || 0) + 1;
+        if (D.HANDS[res.type] && D.HANDS[res.type].secret) {
+          game.unlockedSecretHands.add(res.type);
+        }
+        if (PJ.PROFILE) {
+          PJ.PROFILE.recordHandPlayed(res.type, res.total, game.ante, game.seeded, game._profileStorage || game._storage);
+        }
       }
 
       if (res.total > game.bestHand) game.bestHand = res.total;
       const prevScore = game.roundScore;
       const nextScore = prevScore + res.total;
+      const isOneShot = game.handsPlayedInRound === 1 && nextScore >= game.targetScore;
       game.pendingOutcome = { res, nextScore, mutationsApplied: false, moneyRemaining: res.moneyEarned || 0 };
 
       game.queue = [];
-      game.queue.push({ wait: 0.24, fn() {} });
+      game.queue.push({ wait: 0.22, fn() {} });
 
       let soundStep = 0;
+      let xmultStep = 0;
       const totalJokers = Math.max(5, game.jokers.length);
       const paceScale = res.events.length > 12 ? Math.max(0.38, 12 / res.events.length) : 1;
       for (let i = 0; i < res.events.length; i++) {
@@ -1777,6 +1953,8 @@
             game.displayMult = ev.multAfter;
             const cw = L ? L.CARD_W : 68;
             const ch = L ? L.CARD_H : 96;
+            const chA = L && L.chipsBoxAnchor ? L.chipsBoxAnchor() : { x: 60, y: 217 };
+            const muA = L && L.multBoxAnchor ? L.multBoxAnchor() : { x: 164, y: 217 };
 
             if (ev.moneyDelta) {
               game.money += ev.moneyDelta;
@@ -1785,11 +1963,20 @@
               if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.9);
             }
 
-            if (prevScore + Math.floor(ev.chipsAfter * ev.multAfter) >= game.targetScore) {
-              igniteOnFire();
+            const curProjected = prevScore + Math.floor(ev.chipsAfter * ev.multAfter);
+            if (curProjected >= game.targetScore) {
+              igniteOnFire(curProjected / Math.max(1, game.targetScore));
             }
 
-            if (ev.kind === 'base') {
+            if (ev.kind === 'bossBlock') {
+              const tc = L ? L.tableCenter() : { x: 592, y: 268 };
+              spawnPopup(tc.x, stageTopY + 46, ev.text, '#ffffff', { bg: '#7f1d1d', border: '#ef4444', big: true, life: 1.2 });
+              if (game.vfx && PJ.VFX) {
+                PJ.VFX.shake(game.vfx, 7, 0.32, isReduced());
+                PJ.VFX.flash(game.vfx, '#ef4444', 0.2, 0.2, isReduced());
+              }
+              if (PJ.AUDIO && PJ.AUDIO.nope) PJ.AUDIO.nope();
+            } else if (ev.kind === 'base') {
               if (game.vfx && PJ.VFX) {
                 PJ.VFX.bump(game.vfx, 'chips', 0.6);
                 PJ.VFX.bump(game.vfx, 'mult', 0.6);
@@ -1807,21 +1994,18 @@
                   card.vScale = 0;
                   card.rot = (stepIndex % 2 === 0 ? 1 : -1) * 0.12;
                   card.flash = 0.72;
+                  const isMultEv = !!(ev.isXMult || ev.color === '#ef476f');
                   const bg = ev.moneyDelta ? '#b45309' : ev.isXMult ? '#b91c1c' : ev.color === '#ef476f' ? '#c92a42' : '#1d5bbf';
                   const bd = ev.moneyDelta ? '#ffd166' : ev.isXMult ? '#ffd166' : ev.color === '#ef476f' ? '#fda4af' : '#7dd3fc';
                   spawnPopup(cx, card.ty - 14, ev.text, '#ffffff', { bg, border: bd, vy: -34, big: !!ev.isXMult });
-                  fx(ev.isXMult ? 'crit-hit' : 'hit-spark', cx, cy + 6, {
-                    scale: 0.7,
-                    rate: 1.35,
-                    layer: 'cards-over',
-                    blend: 'lighter'
-                  });
                   if (game.vfx && PJ.VFX) {
-                    if (ev.isXMult || ev.color === '#ef476f') {
+                    if (isMultEv) {
                       PJ.VFX.burstMult(game.vfx, cx, cy, !!ev.isXMult);
+                      if (!isReduced()) PJ.VFX.shootEnergy(game.vfx, cx, cy, muA.x, muA.y, ev.isXMult ? '#ffd166' : '#fb7185', 'mult');
                       PJ.VFX.bump(game.vfx, 'mult', ev.isXMult ? 1.25 : 1.0);
-                    } else {
+                    } else if (!ev.moneyDelta) {
                       PJ.VFX.burstChips(game.vfx, cx, cy, 1 + soundStep * 0.1);
+                      if (!isReduced()) PJ.VFX.shootEnergy(game.vfx, cx, cy, chA.x, chA.y, '#38bdf8', 'chips');
                       PJ.VFX.bump(game.vfx, 'chips', 1.0);
                     }
                   }
@@ -1830,7 +2014,7 @@
                 }
               }
               if (PJ.AUDIO) {
-                if (ev.isXMult) PJ.AUDIO.xmult();
+                if (ev.isXMult) PJ.AUDIO.xmult(xmultStep++);
                 else PJ.AUDIO.chip(soundStep++);
               }
             } else if (ev.kind === 'joker') {
@@ -1852,22 +2036,23 @@
               });
 
               if (ev.isXMult) {
-                fx('crit-hit', slot.cx, slot.cy, { scale: 0.72, rate: 1.3, layer: 'cards-over', blend: 'lighter' });
                 if (game.vfx && PJ.VFX) {
                   PJ.VFX.burstMult(game.vfx, slot.cx, slot.cy, true);
+                  if (!isReduced()) PJ.VFX.shootEnergy(game.vfx, slot.cx, slot.cy, muA.x, muA.y, '#ffd166', 'mult');
                   PJ.VFX.bump(game.vfx, 'mult', 1.35);
                   PJ.VFX.shake(game.vfx, 5.5, 0.22, isReduced());
                   PJ.VFX.hitstop(game.vfx, 0.032, isReduced());
                   PJ.VFX.flash(game.vfx, '#ff4d6d', 0.16, 0.15, isReduced());
                 }
               } else {
-                fx('collect-burst', slot.cx, slot.cy + 14, { scale: 0.68, rate: 1.45, layer: 'cards-over', blend: 'lighter' });
                 if (game.vfx && PJ.VFX) {
                   if (isChipBonus) {
                     PJ.VFX.burstChips(game.vfx, slot.cx, slot.cy, 1.3);
+                    if (!isReduced()) PJ.VFX.shootEnergy(game.vfx, slot.cx, slot.cy, chA.x, chA.y, '#38bdf8', 'chips');
                     PJ.VFX.bump(game.vfx, 'chips', 1.05);
                   } else {
                     PJ.VFX.burstMult(game.vfx, slot.cx, slot.cy, false);
+                    if (!isReduced()) PJ.VFX.shootEnergy(game.vfx, slot.cx, slot.cy, muA.x, muA.y, '#fb7185', 'mult');
                     PJ.VFX.bump(game.vfx, 'mult', 1.1);
                   }
                 }
@@ -1880,7 +2065,7 @@
               }
 
               if (PJ.AUDIO) {
-                if (ev.isXMult) PJ.AUDIO.xmult();
+                if (ev.isXMult) PJ.AUDIO.xmult(xmultStep++);
                 else PJ.AUDIO.mult(soundStep++);
               }
             } else if (ev.kind === 'consumable') {
@@ -1893,9 +2078,10 @@
               });
               if (game.vfx && PJ.VFX) {
                 PJ.VFX.burstMult(game.vfx, cSlot.cx, cSlot.cy, true);
+                if (!isReduced()) PJ.VFX.shootEnergy(game.vfx, cSlot.cx, cSlot.cy, muA.x, muA.y, '#38bdf8', 'mult');
                 PJ.VFX.bump(game.vfx, 'mult', 1.25);
               }
-              if (PJ.AUDIO) PJ.AUDIO.xmult();
+              if (PJ.AUDIO) PJ.AUDIO.xmult(xmultStep++);
             } else if (ev.kind === 'balance') {
               const tc = L ? L.tableCenter() : { x: 592, y: 268 };
               const balY = L ? L.PLAYED_STAGE.y + 18 : 190;
@@ -1905,11 +2091,13 @@
                 big: true
               });
               if (game.vfx && PJ.VFX) {
+                PJ.VFX.plasmaArc(game.vfx, chA.x, chA.y, muA.x, muA.y);
                 PJ.VFX.bump(game.vfx, 'chips', 1.35);
                 PJ.VFX.bump(game.vfx, 'mult', 1.35);
                 PJ.VFX.flash(game.vfx, '#c084fc', 0.18, 0.2, isReduced());
               }
-              if (PJ.AUDIO && PJ.AUDIO.foil) PJ.AUDIO.foil();
+              if (PJ.AUDIO && PJ.AUDIO.plasma) PJ.AUDIO.plasma();
+              else if (PJ.AUDIO && PJ.AUDIO.foil) PJ.AUDIO.foil();
             }
           }
         });
@@ -1919,13 +2107,17 @@
         wait: 0.45,
         fn() {
           game.displayTotal = res.total;
-          if (PJ.AUDIO) PJ.AUDIO.mult(soundStep + 2);
+          if (PJ.AUDIO && !res.blockedByBoss) PJ.AUDIO.mult(soundStep + 2);
           if (game.vfx && PJ.VFX) {
             PJ.VFX.bump(game.vfx, 'total', 1.35);
             PJ.VFX.bump(game.vfx, 'scoreBar', 1.2);
           }
           if (nextScore >= game.targetScore) {
-            igniteOnFire();
+            igniteOnFire(nextScore / Math.max(1, game.targetScore));
+            if (isOneShot) {
+              const tc = L ? L.tableCenter() : { x: 592, y: 268 };
+              spawnPopup(tc.x, stageTopY + 14, '★ 一击必杀!', '#fef08a', { bg: '#78350f', border: '#ffd166', big: true, life: 1.05 });
+            }
             if (game.vfx && PJ.VFX) {
               PJ.VFX.shake(game.vfx, 4.5, 0.25, isReduced());
               PJ.VFX.flash(game.vfx, '#ffd166', 0.15, 0.18, isReduced());
@@ -1994,22 +2186,34 @@
       const ch = L ? L.CARD_H : 96;
       const suitCols = PJ.ART ? PJ.ART.suitColors(game.settings.highContrastSuits) : {};
 
-      // Burnt Joker: first discard levels up discarded hand type!
-      if (isFirstDiscard && discarded.length > 0 && game.jokers.some((j) => j.id === 'burnt' && !j.debuffed && !j.bossDisabled)) {
-        const evalDisc = PJ.POKER.evaluateHand(discarded, PJ.POKER.extractRules(game.jokers));
-        const tc = L ? L.tableCenter() : { x: 592, y: 230 };
-        levelUpHand(evalDisc.type, tc.x, tc.y);
+      // Burnt Joker (Blueprint & Brainstorm copyable!): first discard levels up discarded hand type!
+      if (isFirstDiscard && discarded.length > 0) {
+        const burntSlots = getEffectiveJokerSlots((def) => !!def.onFirstDiscardUpgrade);
+        if (burntSlots.length > 0) {
+          const evalDisc = PJ.POKER.evaluateHand(discarded, PJ.POKER.extractRules(game.jokers));
+          const tc = L ? L.tableCenter() : { x: 592, y: 230 };
+          burntSlots.forEach((entry, bi) => {
+            entry.joker.scale = 1.24;
+            entry.joker.flash = 0.8;
+            levelUpHand(evalDisc.type, tc.x + bi * 18, tc.y - bi * 14);
+          });
+        }
       }
 
-      // Trading Card: first discard of single card destroys it & gives +$3!
-      if (isFirstDiscard && discarded.length === 1 && game.jokers.some((j) => j.id === 'trading_card' && !j.debuffed && !j.bossDisabled)) {
-        removeMasterCard(discarded[0].masterId);
-        game.money += 3;
-        coinBurst(discarded[0].x + cw / 2, discarded[0].y + ch / 2, 4);
-        spawnPopup(discarded[0].x + cw / 2, discarded[0].y - 14, '销毁 +$3', '#ffd166', {
-          bg: '#2b1b29',
-          border: '#ffd166'
-        });
+      // Trading Card (Blueprint & Brainstorm copyable!): first discard of single card destroys it & gives +$3 per copy!
+      if (isFirstDiscard && discarded.length === 1) {
+        const tradeSlots = getEffectiveJokerSlots((def) => !!def.onFirstSingleDiscard);
+        if (tradeSlots.length > 0) {
+          removeMasterCard(discarded[0].masterId);
+          const gain = 3 * tradeSlots.length;
+          game.money += gain;
+          tradeSlots.forEach((e) => { e.joker.scale = 1.22; e.joker.flash = 0.75; });
+          coinBurst(discarded[0].x + cw / 2, discarded[0].y + ch / 2, Math.min(10, gain + 2));
+          spawnPopup(discarded[0].x + cw / 2, discarded[0].y - 14, '销毁 +$' + gain, '#ffd166', {
+            bg: '#2b1b29',
+            border: '#ffd166'
+          });
+        }
       }
 
       // Green Joker (-1 mult) & Yorick (+1x every 23 discarded cards)
@@ -2042,8 +2246,10 @@
       discarded.forEach((c) => {
         const cx = c.x + cw / 2;
         const cy = c.y + ch / 2;
-        fx('poof', cx, cy + 16, { scale: 0.68, rate: 1.6, layer: 'cards-over' });
-        if (game.vfx && PJ.VFX) PJ.VFX.discardShreds(game.vfx, cx, cy, suitCols[c.suit]);
+        if (game.vfx && PJ.VFX) {
+          PJ.VFX.burstPoof(game.vfx, cx, cy);
+          PJ.VFX.discardShreds(game.vfx, cx, cy, suitCols[c.suit]);
+        }
         if (c.seal === 'purple' && D.TAROTS) {
           const t = rngPick(D.TAROTS);
           if (t && addConsumable('tarot', t.id)) {
@@ -2071,11 +2277,17 @@
     }
 
     // Consumable Usage (Play Tray or Pack Choice)
-    function canUseConsumableItem(item, activeHand, selSet) {
+    function canUseConsumableItem(item, activeHand, selSet, opts) {
       const def = getConsumableDef(item);
       if (!def) return false;
       if (item.kind === 'planet') return true;
       if (def.targetType === 'none') return true;
+      if (def.targetType === 'fool') {
+        if (!game.lastUsedConsumable) return false;
+        const fromTray = !!(opts && opts.fromTray);
+        const cap = getMaxConsumables();
+        return fromTray ? true : game.consumables.length < cap;
+      }
       if (def.targetType === 'soul') return game.jokers.length < getMaxJokers();
       if (def.targetType === 'hand_any') return !!(activeHand && activeHand.length > 0);
       if (def.targetType === 'joker') return game.jokers.some((j) => !j.edition);
@@ -2087,7 +2299,7 @@
       return false;
     }
 
-    function applyConsumableEffect(item, activeHand, selSet, originPos) {
+    function applyConsumableEffect(item, activeHand, selSet, originPos, opts) {
       const def = getConsumableDef(item);
       if (!def) return false;
       if (item.kind === 'tarot') discover('tarots', item.id);
@@ -2097,6 +2309,7 @@
       const oy = originPos ? originPos.y : tcDef.y;
 
       if (item.kind === 'planet') {
+        game.lastUsedConsumable = { kind: 'planet', id: def.id };
         levelUpHand(def.handId, ox, oy);
         notifyConstellationPlanet();
         if (PJ.AUDIO) PJ.AUDIO.buy();
@@ -2108,7 +2321,23 @@
       const ch = L ? L.CARD_H : 96;
 
       let foilTriggered = false;
-      if (def.enhance) {
+      let playedCustomSound = false;
+      if (def.action === 'fool') {
+        if (!game.lastUsedConsumable) return false;
+        const src = game.lastUsedConsumable;
+        const fromTray = !!(opts && opts.fromTray);
+        // When used from tray, tray slot is freed by caller right after; allow push up to cap+1 temporarily
+        const cap = getMaxConsumables() + (fromTray ? 1 : 0);
+        if (game.consumables.length >= cap) return false;
+        game.consumables.push({ uid: game.consSeq++, kind: src.kind, id: src.id, negative: false });
+        const srcDef = getConsumableDef(src);
+        if (game.vfx && PJ.VFX) PJ.VFX.starDust(game.vfx, ox, oy);
+        spawnPopup(ox, oy - 14, '愚者生成: ' + (srcDef ? srcDef.short : src.id), '#f0abfc', {
+          bg: '#3b0764',
+          border: '#c084fc',
+          big: true
+        });
+      } else if (def.enhance) {
         selCards.forEach((c) => {
           c.enhancement = def.enhance;
           c.scale = 1.22;
@@ -2143,12 +2372,15 @@
         });
       } else if (def.action === 'destroy') {
         selCards.forEach((c) => {
-          fx('poof', c.tx + cw / 2, c.ty + ch / 2, { scale: 0.72, rate: 1.5, layer: 'cards-over' });
+          if (game.vfx && PJ.VFX) PJ.VFX.burstPoof(game.vfx, c.tx + cw / 2, c.ty + ch / 2, '#fda4af');
           removeMasterCard(c.masterId);
         });
       } else if (def.action === 'death' && selCards.length === 2) {
         const left = selCards[0];
         const right = selCards[1];
+        if (game.vfx && PJ.VFX && !isReduced()) {
+          PJ.VFX.addGhostCard(game.vfx, right, right.tx, right.ty, left.tx, left.ty);
+        }
         left.rank = right.rank;
         left.suit = right.suit;
         left.enhancement = right.enhancement;
@@ -2184,14 +2416,17 @@
           jk.flash = 0.9;
           const idx = game.jokers.indexOf(jk);
           const slot = L ? L.jokerSlotPos(idx, Math.max(5, game.jokers.length)) : { cx: ox, cy: oy };
-          fx('power-star', slot.cx, slot.cy, { scale: 0.9, rate: 1.4, layer: 'over', blend: 'lighter' });
+          if (game.vfx && PJ.VFX) PJ.VFX.starDust(game.vfx, slot.cx, slot.cy);
           spawnPopup(slot.cx, slot.cy + 40, D.EDITIONS[jk.edition].name + '!', D.EDITIONS[jk.edition].color, {
             bg: '#161e2c',
             border: D.EDITIONS[jk.edition].color,
             big: true
           });
         } else {
-          spawnPopup(ox, oy - 10, '未生效!', '#cbd5e1', { bg: '#2b303a', border: '#94a3b8', big: true });
+          playedCustomSound = true;
+          if (PJ.AUDIO && PJ.AUDIO.nope) PJ.AUDIO.nope();
+          if (game.vfx && PJ.VFX) PJ.VFX.shake(game.vfx, 3.5, 0.2, isReduced());
+          spawnPopup(ox, oy - 10, '不! (Nope!)', '#fde047', { bg: '#2b1b29', border: '#f59e0b', big: true });
         }
       } else if (def.action === 'soul') {
         if (game.jokers.length >= getMaxJokers()) return false;
@@ -2206,7 +2441,10 @@
         const slot = L ? L.jokerSlotPos(newIdx, Math.max(5, newIdx + 1)) : { x: 264, cx: 300, cy: 76 };
         game.jokers.push(makeJokerInstance(picked.id, null, slot.x, []));
         syncJokerPositions(false);
-        fx('firework-burst', slot.cx, slot.cy, { scale: 0.85, rate: 1.35, layer: 'over', blend: 'lighter' });
+        if (game.vfx && PJ.VFX) {
+          PJ.VFX.burstWinConfetti(game.vfx, slot.cx, slot.cy, 120);
+          PJ.VFX.starDust(game.vfx, slot.cx, slot.cy);
+        }
         spawnPopup(slot.cx, slot.cy + 44, '传奇降临: ' + picked.name + '!', '#f0abfc', {
           bg: '#3b0764',
           border: '#ffd166',
@@ -2229,7 +2467,7 @@
       } else if (def.action === 'familiar' || def.action === 'grim') {
         if (!activeHand || activeHand.length === 0) return false;
         const victim = rngPick(activeHand);
-        fx('poof', victim.tx + cw / 2, victim.ty + ch / 2, { scale: 0.72, rate: 1.5, layer: 'cards-over' });
+        if (game.vfx && PJ.VFX) PJ.VFX.burstPoof(game.vfx, victim.tx + cw / 2, victim.ty + ch / 2, '#67e8f9');
         removeMasterCard(victim.masterId);
         const enhs = ['bonus', 'mult', 'glass', 'steel', 'gold', 'lucky', 'wild'];
         for (let k = 0; k < 2; k++) {
@@ -2245,22 +2483,29 @@
         jk.scale = 1.3;
         jk.flash = 0.9;
         game.handSizePenalty++;
-        game.handLimit = Math.max(3, game.handLimit - 1);
+        game.handLimit = Math.max(3, getBaseHandLimit());
         const idx = game.jokers.indexOf(jk);
         const slot = L ? L.jokerSlotPos(idx, Math.max(5, game.jokers.length)) : { cx: ox, cy: oy };
-        fx('power-star', slot.cx, slot.cy, { scale: 0.95, rate: 1.4, layer: 'over', blend: 'lighter' });
+        if (game.vfx && PJ.VFX) PJ.VFX.starDust(game.vfx, slot.cx, slot.cy);
         spawnPopup(slot.cx, slot.cy + 44, '负片 +1槽!', '#c084fc', { bg: '#12081f', border: '#c084fc', big: true });
       } else if (def.action === 'immolate') {
         if (!activeHand || activeHand.length === 0) return false;
         const pool = rngShuffle(activeHand.slice());
         const victims = pool.slice(0, Math.min(5, pool.length));
         victims.forEach((v) => {
-          fx('poof', v.tx + cw / 2, v.ty + ch / 2, { scale: 0.7, rate: 1.5, layer: 'cards-over' });
+          if (game.vfx && PJ.VFX) PJ.VFX.burstPoof(game.vfx, v.tx + cw / 2, v.ty + ch / 2, '#fb923c');
           removeMasterCard(v.masterId);
         });
         game.money += 20;
         coinBurst(ox, oy, 10);
         spawnPopup(ox, oy - 14, '献祭 +$20!', '#ffd166', { bg: '#450a0a', border: '#ffd166', big: true });
+      }
+
+      if (item.kind === 'tarot') {
+        game.tarotsUsedCount = (game.tarotsUsedCount || 0) + 1;
+        if (def.id !== 'fool') {
+          game.lastUsedConsumable = { kind: 'tarot', id: def.id };
+        }
       }
 
       if (selSet) selSet.clear();
@@ -2270,7 +2515,7 @@
         layoutHand();
       }
       if (game.state === 'play') updatePreview();
-      if (PJ.AUDIO) {
+      if (PJ.AUDIO && !playedCustomSound) {
         if (foilTriggered && PJ.AUDIO.foil) PJ.AUDIO.foil();
         else PJ.AUDIO.buy();
       }
@@ -2294,7 +2539,7 @@
       const item = game.consumables[idx];
       const activeHand = game.state === 'pack' && game.packState ? game.packState.hand : game.state === 'play' ? game.hand : null;
       const selSet = game.state === 'pack' && game.packState ? game.packState.selectedHandIds : game.selectedIds;
-      return canUseConsumableItem(item, activeHand, selSet);
+      return canUseConsumableItem(item, activeHand, selSet, { fromTray: true });
     }
 
     function useSelectedConsumable() {
@@ -2303,10 +2548,10 @@
       const item = game.consumables[idx];
       const activeHand = game.state === 'pack' && game.packState ? game.packState.hand : game.state === 'play' ? game.hand : null;
       const selSet = game.state === 'pack' && game.packState ? game.packState.selectedHandIds : game.selectedIds;
-      if (!canUseConsumableItem(item, activeHand, selSet)) return false;
+      if (!canUseConsumableItem(item, activeHand, selSet, { fromTray: true })) return false;
 
       const slot = L ? L.consumableSlotPos(idx, getMaxConsumables()) : { cx: 810, cy: 90 };
-      const ok = applyConsumableEffect(item, activeHand, selSet, { x: slot.cx, y: slot.cy });
+      const ok = applyConsumableEffect(item, activeHand, selSet, { x: slot.cx, y: slot.cy }, { fromTray: true });
       if (ok) {
         game.consumables.splice(idx, 1);
         game.selectedConsumableIdx = -1;
@@ -2325,20 +2570,30 @@
       game.consumables.splice(idx, 1);
       game.selectedConsumableIdx = -1;
       if (PJ.AUDIO) PJ.AUDIO.buy();
-      fx('poof', slot.cx, slot.cy + 12, { scale: 0.55, rate: 1.6, layer: 'over' });
+      if (game.vfx && PJ.VFX) PJ.VFX.burstPoof(game.vfx, slot.cx, slot.cy, '#c084fc');
       coinBurst(slot.cx, slot.cy, 4);
       persistRun();
     }
 
-    // Shop Generation & Purchasing
+    // Shop Generation & Purchasing (Gros Michel -> Cavendish extinction unlock!)
     function rollShopJokerDef(excludeIds, forcedRarity) {
       const owned = new Set(game.jokers.map((j) => j.id));
-      const candidates = D.JOKERS.filter((j) => j.rarity !== 'legendary' && !owned.has(j.id) && !excludeIds.has(j.id));
+      const candidates = D.JOKERS.filter((j) => {
+        if (j.rarity === 'legendary' || owned.has(j.id) || excludeIds.has(j.id)) return false;
+        if (j.requiresExtinct === 'gros_michel' && !game.grosMichelExtinct) return false;
+        if (j.id === 'gros_michel' && game.grosMichelExtinct) return false;
+        return true;
+      });
       if (candidates.length === 0) return null;
 
       const byRarity = { common: [], uncommon: [], rare: [] };
       candidates.forEach((j) => {
-        if (byRarity[j.rarity]) byRarity[j.rarity].push(j);
+        if (j.id === 'cavendish' && game.grosMichelExtinct) {
+          // Once Gros Michel goes extinct, Cavendish becomes joyfully accessible in Common pool!
+          byRarity.common.push(j);
+        } else if (byRarity[j.rarity]) {
+          byRarity[j.rarity].push(j);
+        }
       });
 
       let targetRarity = forcedRarity;
@@ -2429,6 +2684,11 @@
         { id: 'buffoon', w: 17 },
         { id: 'spectral', w: 8 }
       ];
+      const tiers = D.PACK_TIERS || {
+        normal: { id: 'normal', costAdd: 0 },
+        jumbo: { id: 'jumbo', costAdd: 2 },
+        mega: { id: 'mega', costAdd: 4 }
+      };
       const picked = [];
       const used = new Set();
       while (picked.length < 2) {
@@ -2440,7 +2700,12 @@
           if (r <= 0) {
             used.add(weights[i].id);
             const def = D.PACK_MAP[weights[i].id];
-            picked.push({ id: def.id, cost: discountPrice(def.cost), sold: false });
+            const tRoll = rand();
+            const megaP = game.ante >= 3 ? 0.18 : 0.12;
+            const jumboP = game.ante >= 2 ? 0.34 : 0.26;
+            const tierId = tRoll < megaP ? 'mega' : tRoll < megaP + jumboP ? 'jumbo' : 'normal';
+            const tDef = tiers[tierId] || tiers.normal;
+            picked.push({ id: def.id, tier: tierId, cost: discountPrice(def.cost + (tDef.costAdd || 0)), sold: false });
             break;
           }
         }
@@ -2466,8 +2731,6 @@
 
     function coinBurst(fromX, fromY, count) {
       const ma = L ? L.moneyAnchor() : { x: 112, y: 390 };
-      fx('coin-spin', ma.x - 68, ma.y + 8, { scale: 0.65, rate: 1.5, layer: 'sidebar' });
-      fx('coin-spin', ma.x + 68, ma.y + 8, { scale: 0.65, rate: 1.5, delay: 0.1, layer: 'sidebar' });
       if (game.vfx && PJ.VFX) {
         PJ.VFX.flyCoins(game.vfx, fromX !== undefined ? fromX : ma.x, fromY !== undefined ? fromY : ma.y, ma.x, ma.y, count || 7);
         PJ.VFX.bump(game.vfx, 'money', 1.1);
@@ -2526,9 +2789,10 @@
         const targetSlot = L ? L.jokerSlotPos(newIdx, total) : { x: 264, y: 26, cx: 301, cy: 76 };
         game.jokers.push(makeJokerInstance(item.id, item.edition, targetSlot.x, item.stickers || []));
         syncJokerPositions(false);
+        game.handLimit = getBaseHandLimit();
         if (PJ.AUDIO) PJ.AUDIO.buy();
-        fx('collect-burst', targetSlot.cx, targetSlot.cy + 14, { scale: 0.75, rate: 1.4, layer: 'over', blend: 'lighter' });
         if (game.vfx && PJ.VFX) {
+          PJ.VFX.starDust(game.vfx, targetSlot.cx, targetSlot.cy);
           PJ.VFX.addFlyCard(game.vfx, item.id, sr.cardX, sr.cardY, targetSlot.x, targetSlot.y);
           PJ.VFX.bump(game.vfx, 'money', 0.7);
         }
@@ -2552,8 +2816,10 @@
         addConsumable(item.kind, item.id);
         if (PJ.AUDIO) PJ.AUDIO.buy();
         const cSlot = L ? L.consumableSlotPos(game.consumables.length - 1, getMaxConsumables()) : { cx: 810, cy: 90 };
-        fx('collect-burst', cSlot.cx, cSlot.cy + 8, { scale: 0.65, rate: 1.4, layer: 'over', blend: 'lighter' });
-        if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.7);
+        if (game.vfx && PJ.VFX) {
+          PJ.VFX.starDust(game.vfx, cSlot.cx, cSlot.cy);
+          PJ.VFX.bump(game.vfx, 'money', 0.7);
+        }
         persistRun();
         return true;
       }
@@ -2592,7 +2858,10 @@
           }
         });
         game.shopPacks.forEach((pk) => {
-          if (!pk.sold) pk.cost = discountPrice(D.PACK_MAP[pk.id].cost);
+          if (!pk.sold) {
+            const tDef = D.PACK_TIERS && pk.tier ? D.PACK_TIERS[pk.tier] : null;
+            pk.cost = discountPrice(D.PACK_MAP[pk.id].cost + ((tDef && tDef.costAdd) || 0));
+          }
         });
       }
       if (v.id === 'reroll_surplus' || v.id === 'reroll_glut') {
@@ -2615,7 +2884,6 @@
       syncUpcomingBlindPreview();
       if (PJ.AUDIO) PJ.AUDIO.buy();
       const vr = L ? L.shopVoucherRect() : { cx: 494, cy: 430 };
-      fx('power-star', vr.cx, vr.cy, { scale: 0.9, rate: 1.4, layer: 'over', blend: 'lighter' });
       if (game.vfx && PJ.VFX) {
         PJ.VFX.starDust(game.vfx, vr.cx, vr.cy);
         PJ.VFX.bump(game.vfx, 'money', 0.8);
@@ -2739,7 +3007,8 @@
       if (PJ.AUDIO && PJ.AUDIO.packOpen) PJ.AUDIO.packOpen();
       if (game.vfx && PJ.VFX && L) {
         const tc = L.tableCenter();
-        PJ.VFX.starDust(game.vfx, tc.x, 252);
+        const isP = !!(L.isPortrait && L.isPortrait());
+        PJ.VFX.starDust(game.vfx, tc.x, isP ? 500 : 252);
       }
       persistRun();
       return true;
@@ -2753,6 +3022,15 @@
       pk.sold = true;
       if (PJ.AUDIO) PJ.AUDIO.buy();
       if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.7);
+      const def = D.PACK_MAP && D.PACK_MAP[pk.id];
+      const tDef = D.PACK_TIERS && pk.tier ? D.PACK_TIERS[pk.tier] : null;
+      if (def && tDef && tDef.id !== 'normal') {
+        return openPack(pk.id, 'shop', {
+          choices: def.choices + (tDef.choicesAdd || 0),
+          picks: tDef.picks || def.picks,
+          name: (tDef.prefix || '') + def.name
+        });
+      }
       return openPack(pk.id, 'shop');
     }
 
@@ -2782,10 +3060,11 @@
         const slot = L ? L.jokerSlotPos(newIdx, Math.max(5, newIdx + 1)) : { x: 264, y: 26, cx: 301, cy: 76 };
         game.jokers.push(makeJokerInstance(opt.id, opt.edition, slot.x, opt.stickers || []));
         syncJokerPositions(false);
+        game.handLimit = getBaseHandLimit();
         opt.picked = true;
         ps.picksLeft--;
         if (PJ.AUDIO) PJ.AUDIO.buy();
-        fx('collect-burst', slot.cx, slot.cy + 14, { scale: 0.75, rate: 1.4, layer: 'over', blend: 'lighter' });
+        if (game.vfx && PJ.VFX) PJ.VFX.starDust(game.vfx, slot.cx, slot.cy);
       } else {
         // Tarot / Planet / Spectral
         if (!canUseConsumableItem(opt, ps.hand, ps.selectedHandIds)) {
@@ -2796,6 +3075,8 @@
             ps.hint = '需要至少 1 张无版本小丑牌才能使用「' + def.name + '」';
           } else if (def && def.targetType === 'soul') {
             ps.hint = '小丑槽位已满，请先卖出顶部小丑再召唤传奇';
+          } else if (def && def.targetType === 'fool') {
+            ps.hint = game.lastUsedConsumable ? '消耗品槽位已满，请先腾出 1 格再使用愚者' : '本局尚未用过塔罗或星球牌，无法触发愚者';
           }
           if (PJ.AUDIO) PJ.AUDIO.select(false);
           return false;
@@ -2827,6 +3108,19 @@
       if (game.state !== 'shop' || game.money < game.rerollCost) return;
       game.money -= game.rerollCost;
       game.rerollCost++;
+      // Flash Card scaling (+2 mult per shop reroll)
+      for (let i = 0; i < game.jokers.length; i++) {
+        const jk = game.jokers[i];
+        const def = D.JOKER_MAP[jk.id];
+        if (!jk.debuffed && !jk.bossDisabled && def && def.onShopReroll) {
+          if (!jk.state) jk.state = { mult: 0 };
+          jk.state.mult = (jk.state.mult || 0) + def.onShopReroll;
+          jk.scale = 1.2;
+          jk.flash = 0.7;
+          const slot = L ? L.jokerSlotPos(i, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
+          spawnPopup(slot.cx, slot.y + slot.h + 4, '闪卡 +' + jk.state.mult + '倍', '#fda4af', { bg: '#4c0519', border: '#fb7185', vy: 18 });
+        }
+      }
       if (PJ.AUDIO) PJ.AUDIO.select(true);
       if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.6);
       populateShop(false);
@@ -2835,23 +3129,24 @@
 
     function leaveShop() {
       if (game.state !== 'shop') return;
-      // Perkeo Legendary: duplicate 1 random consumable with Negative on leaving shop
-      for (let i = 0; i < game.jokers.length; i++) {
-        const jk = game.jokers[i];
-        if (jk.id === 'perkeo' && !jk.debuffed && game.consumables.length > 0) {
+      // Perkeo Legendary (now Blueprint & Brainstorm copyable!): duplicate 1 random consumable with Negative per copy
+      if (game.consumables.length > 0) {
+        const perkeoSlots = getEffectiveJokerSlots((def) => !!def.onLeaveShopDuplicate);
+        perkeoSlots.forEach((entry) => {
           const src = rngPick(game.consumables);
           if (src && addConsumable(src.kind, src.id, { negative: true })) {
-            const slot = L ? L.jokerSlotPos(i, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
-            jk.scale = 1.26;
-            jk.flash = 0.85;
+            const slot = L ? L.jokerSlotPos(entry.slotIndex, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
+            entry.joker.scale = 1.26;
+            entry.joker.flash = 0.85;
             if (PJ.AUDIO && PJ.AUDIO.foil) PJ.AUDIO.foil();
-            spawnPopup(slot.cx, slot.y + slot.h + 6, '佩尔科负片复制!', '#2dd4bf', {
+            spawnPopup(slot.cx, slot.y + slot.h + 6, entry.isCopy ? '复制负片!' : '佩尔科负片复制!', '#2dd4bf', {
               bg: '#0f2e2b',
               border: '#2dd4bf',
-              big: true
+              big: true,
+              vy: 18
             });
           }
-        }
+        });
       }
       setState('blindSelect');
       persistRun();
@@ -2912,9 +3207,10 @@
       game.money += val;
       game.jokers.splice(idx, 1);
       game.selectedJokerIdx = -1;
+      game.handLimit = getBaseHandLimit();
       syncJokerPositions(false);
       if (PJ.AUDIO) PJ.AUDIO.buy();
-      fx('poof', slot.cx, slot.cy + 16, { scale: 0.68, rate: 1.6, layer: 'over' });
+      if (game.vfx && PJ.VFX) PJ.VFX.burstPoof(game.vfx, slot.cx, slot.cy, '#ffd166');
       coinBurst(slot.cx, slot.cy, Math.min(8, Math.max(3, val + 2)));
       persistRun();
       return true;
@@ -2968,7 +3264,18 @@
       if (frozen) return;
 
       game.time += gdt;
-      if (game.state === 'cashout') game.cashoutRevealT += rdt;
+      if (game.bossBanner) {
+        game.bossBanner.t += rdt;
+        if (game.bossBanner.t >= game.bossBanner.dur) game.bossBanner = null;
+      }
+      if (game.state === 'cashout') {
+        game.cashoutRevealT += rdt;
+        const step = Math.floor(game.cashoutRevealT / 0.16);
+        if (step > game.cashoutSoundStep && game.cashoutSoundStep < 5) {
+          game.cashoutSoundStep = step;
+          if (PJ.AUDIO && PJ.AUDIO.cashRow) PJ.AUDIO.cashRow(step);
+        }
+      }
       if (game.shopRerollT > 0) game.shopRerollT = Math.max(0, game.shopRerollT - rdt);
       if (game.packState && game.packState.openAnimT > 0) {
         game.packState.openAnimT = Math.max(0, game.packState.openAnimT - rdt);
@@ -3050,6 +3357,8 @@
       activeBoss,
       hasActiveChicot,
       getStakeDef,
+      getChallengeDef,
+      getEffectiveJokerSlots,
       getMaxJokers,
       getMaxConsumables,
       getMaxInterest,
