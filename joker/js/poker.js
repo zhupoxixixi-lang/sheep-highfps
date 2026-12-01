@@ -3,14 +3,19 @@
 
   function extractRules(jokers) {
     const D = PJ.DATA;
-    const rules = { fourFingers: false, shortcut: false, splash: false };
+    const rules = { fourFingers: false, shortcut: false, splash: false, disablesBoss: false, oddsMult: 1 };
     const list = jokers || [];
     for (let i = 0; i < list.length; i++) {
-      const id = typeof list[i] === 'string' ? list[i] : list[i].id;
+      const raw = list[i];
+      if (raw && typeof raw === 'object' && (raw.debuffed || raw.bossDisabled)) continue;
+      const id = typeof raw === 'string' ? raw : raw.id;
       const def = D.JOKER_MAP[id];
-      if (def && def.rule && def.rule in rules) {
+      if (!def) continue;
+      if (def.rule && def.rule in rules) {
         rules[def.rule] = true;
       }
+      if (def.disablesBoss) rules.disablesBoss = true;
+      if (def.oddsDouble) rules.oddsMult *= 2;
     }
     return rules;
   }
@@ -196,22 +201,32 @@
       .map((j) => {
         if (typeof j === 'string') {
           const def = D.JOKER_MAP[j];
-          return def ? { id: def.id, edition: null, state: def.initState ? def.initState() : {}, sellBonus: 0, def } : null;
+          return def ? { id: def.id, edition: null, state: def.initState ? def.initState() : {}, sellBonus: 0, debuffed: false, def } : null;
         }
         const def = D.JOKER_MAP[j.id] || j;
         if (!def) return null;
         if (!j.state) j.state = def.initState ? def.initState() : {};
-        return { raw: j, id: def.id, edition: j.edition || null, state: j.state, sellBonus: j.sellBonus || 0, def };
+        return {
+          raw: j,
+          id: def.id,
+          edition: j.edition || null,
+          state: j.state,
+          sellBonus: j.sellBonus || 0,
+          debuffed: !!(j.debuffed || j.bossDisabled),
+          def
+        };
       })
       .filter(Boolean);
   }
 
-  // Resolve Blueprint (right neighbor) & Brainstorm (leftmost) with cycle protection
+  // Resolve Blueprint (right neighbor) & Brainstorm (leftmost) with cycle & debuff protection
   function resolveEffectiveJoker(entries, idx) {
+    if (idx < 0 || idx >= entries.length || entries[idx].debuffed) return null;
     const visited = new Set([idx]);
     let curIdx = idx;
     while (curIdx >= 0 && curIdx < entries.length) {
       const e = entries[curIdx];
+      if (e.debuffed) return null;
       const mode = e.def.copyMode;
       if (!mode) {
         return {
@@ -253,10 +268,16 @@
       return { isCopyJoker: false, active: false };
     }
     const mode = self.def.copyMode;
+    if (self.debuffed) {
+      return { isCopyJoker: true, mode, active: false, compatible: false, reason: 'debuffed', targetIndex: -1, targetDef: null };
+    }
     const visited = new Set([idx]);
     let curIdx = idx;
     while (curIdx >= 0 && curIdx < entries.length) {
       const e = entries[curIdx];
+      if (e.debuffed) {
+        return { isCopyJoker: true, mode, active: false, compatible: false, reason: 'debuffed', targetIndex: curIdx, targetDef: e.def };
+      }
       const m = e.def.copyMode;
       if (!m) {
         const compatible = isCopyCompatible(e.def);
@@ -301,6 +322,10 @@
     const entries = normalizeJokerEntries(jokers);
     const resolved = entries.map((_, i) => resolveEffectiveJoker(entries, i));
     const rules = extractRules(entries);
+    const effectiveBoss = rules.disablesBoss ? null : boss;
+    const oddsMult = rules.oddsMult || 1;
+    const vouchersSet = state.vouchers instanceof Set ? state.vouchers : new Set(state.vouchers || []);
+    const consumables = state.consumables || [];
 
     const evalRes = evaluateHand(played, rules);
     const handDef = D.HANDS[evalRes.type];
@@ -310,7 +335,7 @@
     let mult = handDef.mult + (level - 1) * handDef.upMult;
     let moneyEarned = 0;
 
-    if (boss && boss.halveBase) {
+    if (effectiveBoss && effectiveBoss.halveBase) {
       chips = Math.max(1, Math.floor(chips / 2));
       mult = Math.max(1, Math.floor(mult / 2));
     }
@@ -330,7 +355,7 @@
     });
 
     const isFace = (c) => !!c && c.enhancement !== 'stone' && D.FACE_RANKS.has(c.rank);
-    const isDebuffed = (c) => isCardDebuffed(c, boss);
+    const isDebuffed = (c) => isCardDebuffed(c, effectiveBoss);
 
     let firstFaceId = null;
     for (let i = 0; i < evalRes.scoring.length; i++) {
@@ -464,9 +489,10 @@
       else if (edition === 'poly') applyMod({ xmult: 1.5 }, targetKind, targetIdx, cardId);
     }
 
-    // Stage 1: Pre-scoring scaling hooks (only on non-copy jokers)
+    // Stage 1: Pre-scoring scaling hooks (only on active non-copy jokers)
     for (let j = 0; j < entries.length; j++) {
       const e = entries[j];
+      if (e.debuffed) continue;
       if (typeof e.def.onBeforeScore === 'function') {
         const res = e.def.onBeforeScore(ctx, e.raw || e, j);
         if (res && res.text) {
@@ -529,8 +555,8 @@
         } else if (card.enhancement === 'glass') {
           applyMod({ xmult: 2 }, 'card', null, card.id, { retrigger: isRetrigger });
         } else if (card.enhancement === 'lucky') {
-          if (rng() < 0.2) applyMod({ mult: 20 }, 'card', null, card.id, { retrigger: isRetrigger });
-          if (rng() < 1 / 15) applyMod({ money: 20 }, 'card', null, card.id, { retrigger: isRetrigger });
+          if (rng() < Math.min(1, 0.2 * oddsMult)) applyMod({ mult: 20 }, 'card', null, card.id, { retrigger: isRetrigger });
+          if (rng() < Math.min(1, (1 / 15) * oddsMult)) applyMod({ money: 20 }, 'card', null, card.id, { retrigger: isRetrigger });
         }
 
         // 2c. Card Edition
@@ -551,8 +577,8 @@
         }
       }
 
-      // Glass card 1/4 shatter roll after scoring
-      if (wasGlass && rng() < 0.25) {
+      // Glass card 1/4 shatter roll after scoring (scaled by Oops! All 6s)
+      if (wasGlass && rng() < Math.min(1, 0.25 * oddsMult)) {
         shatterCardIds.push(card.id);
       }
     }
@@ -587,6 +613,7 @@
 
     // Stage 4: Independent Jokers (left-to-right) + Joker's own Edition
     for (let j = 0; j < entries.length; j++) {
+      if (entries[j].debuffed) continue;
       const rj = resolved[j];
       if (rj && typeof rj.def.onHand === 'function') {
         const mod = rj.def.onHand(ctx, rj.instance, rj.sourceIndex);
@@ -594,6 +621,32 @@
       }
       // Joker's own Foil / Holo / Poly edition triggers immediately after its slot
       applyEdition(entries[j].edition, 'joker', j, null);
+    }
+
+    // Stage 4.5: Observatory Voucher — held Planet cards matching played hand grant ×1.5 Mult each
+    if (vouchersSet.has('observatory') && consumables.length > 0 && D.PLANET_MAP) {
+      for (let ci = 0; ci < consumables.length; ci++) {
+        const item = consumables[ci];
+        if (!item || item.kind !== 'planet') continue;
+        const pDef = D.PLANET_MAP[item.id];
+        if (pDef && pDef.handId === evalRes.type) {
+          applyMod({ xmult: 1.5 }, 'consumable', ci, null);
+        }
+      }
+    }
+
+    // Stage 4.9: Plasma Deck — balance Chips & Mult to their arithmetic mean before multiplication
+    if (state.deckId === 'plasma') {
+      const balanced = Math.round(((chips + mult) / 2) * 10) / 10;
+      chips = balanced;
+      mult = balanced;
+      events.push({
+        kind: 'balance',
+        text: '等离子平衡!',
+        color: '#e879f9',
+        chipsAfter: chips,
+        multAfter: mult
+      });
     }
 
     const total = Math.floor(chips * mult);

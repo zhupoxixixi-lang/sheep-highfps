@@ -2,7 +2,7 @@
   const PJ = (globalThis.PJ = globalThis.PJ || {});
 
   const SAVE_KEY = 'pj_run_save_v1';
-  const SAVE_VERSION = 1;
+  const SAVE_VERSION = 2;
   const ALLOWED_STATES = new Set(['blindSelect', 'play', 'cashout', 'shop', 'pack']);
 
   function getDefaultStorage() {
@@ -46,14 +46,53 @@
     }
   }
 
+  function migrateV1(obj) {
+    if (!obj || typeof obj !== 'object' || obj.version !== 1) return obj;
+    const seed = obj.seed || (PJ.RNG ? PJ.RNG.randomSeedCode() : 'LEGACY01');
+    const rngState =
+      typeof obj.rngState === 'number' && Number.isFinite(obj.rngState)
+        ? obj.rngState >>> 0
+        : PJ.RNG
+        ? PJ.RNG.hashSeed(seed)
+        : 1;
+    return Object.assign({}, obj, {
+      version: SAVE_VERSION,
+      deckId: obj.deckId || 'red',
+      stakeId: obj.stakeId || 'white',
+      seed,
+      seeded: !!obj.seeded,
+      rngState,
+      bossDisabledJokerIdx: typeof obj.bossDisabledJokerIdx === 'number' ? obj.bossDisabledJokerIdx : -1,
+      jokers: Array.isArray(obj.jokers)
+        ? obj.jokers.map((j) =>
+            Object.assign({}, j, {
+              stickers: Array.isArray(j.stickers) ? j.stickers.slice() : [],
+              perishRounds: Number(j.perishRounds) || 0,
+              debuffed: !!j.debuffed,
+              bossDisabled: !!j.bossDisabled
+            })
+          )
+        : [],
+      consumables: Array.isArray(obj.consumables)
+        ? obj.consumables.map((c) => Object.assign({}, c, { negative: !!c.negative }))
+        : []
+    });
+  }
+
   function serializeRun(game) {
     if (!game || !ALLOWED_STATES.has(game.state)) return null;
     if (game.state === 'play' && game.phase === 'busy') return null;
 
-    const payload = {
+    return {
       version: SAVE_VERSION,
       savedAt: Date.now(),
       state: game.state,
+      deckId: game.deckId || 'red',
+      stakeId: game.stakeId || 'white',
+      seed: game.seed || 'PIXELJKR',
+      seeded: !!game.seeded,
+      rngState: game.rng && typeof game.rng.getState === 'function' ? game.rng.getState() : 1,
+      bossDisabledJokerIdx: typeof game.bossDisabledJokerIdx === 'number' ? game.bossDisabledJokerIdx : -1,
       endless: !!game.endless,
       ante: Number(game.ante) || 1,
       blindIdx: Number(game.blindIdx) || 0,
@@ -91,18 +130,24 @@
         id: jk.id,
         edition: jk.edition || null,
         state: clonePlainObj(jk.state),
-        sellBonus: Number(jk.sellBonus) || 0
+        sellBonus: Number(jk.sellBonus) || 0,
+        stickers: Array.isArray(jk.stickers) ? jk.stickers.slice() : [],
+        perishRounds: Number(jk.perishRounds) || 0,
+        debuffed: !!jk.debuffed,
+        bossDisabled: !!jk.bossDisabled
       })),
       consumables: (game.consumables || []).map((it) => ({
         uid: Number(it.uid) || 0,
         kind: it.kind,
-        id: it.id
+        id: it.id,
+        negative: !!it.negative
       })),
       shopItems: (game.shopItems || []).map((it) => ({
         kind: it.kind,
         id: it.id,
         handId: it.handId || null,
         edition: it.edition || null,
+        stickers: Array.isArray(it.stickers) ? it.stickers.slice() : [],
         cost: Number(it.cost) || 0,
         free: !!it.free,
         sold: !!it.sold
@@ -137,6 +182,7 @@
                 id: opt.id,
                 handId: opt.handId || null,
                 edition: opt.edition || null,
+                stickers: Array.isArray(opt.stickers) ? opt.stickers.slice() : [],
                 picked: !!opt.picked
               };
             }),
@@ -144,8 +190,6 @@
           }
         : null
     };
-
-    return payload;
   }
 
   function validatePayload(obj) {
@@ -162,6 +206,8 @@
     const D = PJ.DATA;
     if (D) {
       if (!D.BOSS_MAP || !D.BOSS_MAP[obj.anteBossId]) return false;
+      if (D.DECK_MAP && obj.deckId && !D.DECK_MAP[obj.deckId]) return false;
+      if (D.STAKE_MAP && obj.stakeId && !D.STAKE_MAP[obj.stakeId]) return false;
       for (let i = 0; i < obj.jokers.length; i++) {
         const jk = obj.jokers[i];
         if (!jk || !D.JOKER_MAP || !D.JOKER_MAP[jk.id]) return false;
@@ -204,7 +250,10 @@
     try {
       const raw = store.getItem(SAVE_KEY);
       if (!raw) return null;
-      const parsed = JSON.parse(raw);
+      let parsed = JSON.parse(raw);
+      if (parsed && parsed.version === 1) {
+        parsed = migrateV1(parsed);
+      }
       if (!validatePayload(parsed)) return null;
       return parsed;
     } catch (e) {
@@ -220,6 +269,10 @@
       endless: !!data.endless,
       blindIdx: data.blindIdx,
       state: data.state,
+      deckId: data.deckId || 'red',
+      stakeId: data.stakeId || 'white',
+      seed: data.seed || '',
+      seeded: !!data.seeded,
       money: data.money,
       jokerCount: data.jokers.length,
       deckCount: data.masterDeck.length,
@@ -238,6 +291,7 @@
   PJ.SAVE = {
     SAVE_KEY,
     SAVE_VERSION,
+    migrateV1,
     serializeRun,
     validatePayload,
     saveRun,

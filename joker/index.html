@@ -34,19 +34,117 @@
     pointer-events: none;
     visibility: hidden;
   }
+  #seed-dialog {
+    margin: auto;
+    padding: 0;
+    border: 2px solid #ffd166;
+    border-radius: 6px;
+    background: #141c2b;
+    color: #f8fafc;
+    width: min(360px, calc(100dvw - 32px));
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
+  }
+  #seed-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  #seed-dialog:modal {
+    overscroll-behavior: contain;
+  }
+  #seed-dialog::backdrop {
+    background: rgba(5, 8, 16, 0.76);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  #seed-dialog form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 18px 20px;
+  }
+  #seed-dialog h1 {
+    font-size: 17px;
+    color: #ffd166;
+    text-align: center;
+  }
+  #seed-dialog p {
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.5;
+  }
+  #seed-input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 2px solid #475569;
+    border-radius: 4px;
+    background: #0b101b;
+    color: #f8fafc;
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-align: center;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  #seed-input:focus {
+    outline: none;
+    border-color: #38bdf8;
+  }
+  .seed-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+  .seed-btn {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 2px solid #0b101b;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    color: #f8fafc;
+    background: #334155;
+  }
+  .seed-btn.primary {
+    background: #15803d;
+    border-color: #ffd166;
+  }
+  .seed-btn.warn {
+    background: #9a3412;
+  }
 </style>
 </head>
 <body>
 <div id="safe-probe" aria-hidden="true"></div>
 <canvas id="screen" aria-label="像素小丑牌游戏画布"></canvas>
+<dialog id="seed-dialog" closedby="any" aria-labelledby="seed-dialog-title">
+  <form method="dialog">
+    <h1 id="seed-dialog-title">自定义对局种子 (Seed)</h1>
+    <p>输入至多 8 位字母或数字，即可复现完全相同的抽牌、商店与 Boss。留空则随机开局。</p>
+    <input id="seed-input" type="text" maxlength="9" autocomplete="off" spellcheck="false" placeholder="例如 K7M9-P4QX" aria-label="对局种子码" autofocus>
+    <div class="seed-actions">
+      <button type="submit" value="clear" class="seed-btn warn">清空随机</button>
+      <button type="submit" value="cancel" class="seed-btn">取消</button>
+      <button type="submit" value="confirm" class="seed-btn primary">确定</button>
+    </div>
+  </form>
+</dialog>
 <script>window.PJ_HUB_URL = '../index.html';</script>
 <script src="js/data.js"></script>
 <script src="js/building_data.js"></script>
+<script src="js/meta_data.js"></script>
+<script src="js/rng.js"></script>
+<script src="js/profile.js"></script>
 <script src="js/poker.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/layout.js"></script>
 <script src="js/art.js"></script>
 <script src="js/art_building.js"></script>
+<script src="js/art_meta.js"></script>
 <script src="js/fx_data.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/vfx.js"></script>

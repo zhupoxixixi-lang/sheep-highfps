@@ -7,8 +7,11 @@
     if (n === null || n === undefined) return '0';
     const num = Number(n);
     if (!Number.isFinite(num)) return String(n);
-    if (Math.abs(num) >= 10000000) {
-      return (num / 1000000).toFixed(1) + 'M';
+    if (Math.abs(num) >= 1e9) {
+      return num.toExponential(2).replace('e+', 'e');
+    }
+    if (Math.abs(num) >= 1e7) {
+      return (num / 1e6).toFixed(1) + 'M';
     }
     if (Number.isInteger(num)) {
       return num.toLocaleString('en-US');
@@ -32,8 +35,13 @@
       cursor: 'default',
       isTouch: false,
       drag: null,
-      touchTooltip: null
+      touchTooltip: null,
+      seedCopiedUntil: 0
     };
+
+    function isAnyModalOpen(game) {
+      return !!(game && (game.showMenu || game.showHandTable || game.showDeckOverlay || game.showRunSetup || game.showCollection));
+    }
 
     function text(str, x, y, opts) {
       const o = opts || {};
@@ -197,7 +205,7 @@
     function button(x, y, w, h, label, opts, game) {
       const o = opts || {};
       const enabled = o.enabled !== false;
-      const modalOpen = game && (game.showMenu || game.showHandTable || game.showDeckOverlay);
+      const modalOpen = isAnyModalOpen(game);
       const allowHover = o.inModal || !modalOpen;
       const hov = enabled && allowHover && isHoveredRect(x, y, w, h);
       const keyPulsed = !!(game && o.pulseKey && game.keyPulse && game.keyPulse[o.pulseKey] > 0);
@@ -354,12 +362,19 @@
       ctx.fillStyle = '#070a10';
       ctx.fillRect(L.SIDEBAR.w - 1, 0, 1, H);
 
-      // Ante header + 3-blind progress dots
-      const anteText = 'Ante ' + game.ante + (game.endless ? ' (无尽)' : ' / 8');
-      text(anteText, 14, 12, { size: 15, color: P.gold, bold: true });
+      // Ante header + stake chip + 3-blind progress dots
+      const anteText = 'Ante ' + game.ante + (game.endless ? ' 无尽' : '/8');
+      text(anteText, 12, 12, { size: fitFontSize(anteText, 86, 14, 10, true), color: P.gold, bold: true });
+      if (PJ.ART.drawStakeChip) {
+        PJ.ART.drawStakeChip(ctx, game.stakeId || 'white', 110, 19, 7);
+      }
+      const deckDef = PJ.DATA.DECK_MAP && PJ.DATA.DECK_MAP[game.deckId || 'red'];
+      if (deckDef) {
+        text(deckDef.short, 121, 14, { size: fitFontSize(deckDef.short, 42, 10, 8, true), color: deckDef.accent || P.textSub, bold: true });
+      }
       for (let b = 0; b < 3; b++) {
-        const dx = 162 + b * 16;
-        const dy = 16;
+        const dx = 166 + b * 14;
+        const dy = 15;
         const col = b < game.blindIdx ? P.green : b === game.blindIdx ? (b === 2 ? P.danger : P.gold) : '#334155';
         ctx.fillStyle = '#090c12';
         ctx.fillRect(dx - 1, dy - 1, 10, 10);
@@ -370,16 +385,19 @@
       // Blind info box + progress bar
       drawPanel(R.blindBox.x, R.blindBox.y, R.blindBox.w, R.blindBox.h, {
         bg: info.boss ? '#26141d' : P.panelBgAlt,
-        border: info.boss ? '#e63946' : '#475569'
+        border: info.boss ? (info.chicotSealed ? '#a855f7' : '#e63946') : '#475569'
       });
       PJ.ART.drawBlindToken(ctx, info.kind, R.blindBox.x + 10, R.blindBox.y + 10, 2);
       const blindTitleSize = fitFontSize(info.name, 136, 15, 11, true);
       text(info.name, R.blindBox.x + 48, R.blindBox.y + 10, {
         size: blindTitleSize,
-        color: info.boss ? '#ff758f' : '#93c5fd',
+        color: info.boss ? (info.chicotSealed ? '#d8b4fe' : '#ff758f') : '#93c5fd',
         bold: true
       });
-      text('奖励 $' + info.reward, R.blindBox.x + 48, R.blindBox.y + 30, { size: 12, color: P.gold });
+      text(info.chicotSealed ? '已由奇科封印 · 奖励 $' + info.reward : '奖励 $' + info.reward, R.blindBox.x + 48, R.blindBox.y + 30, {
+        size: info.chicotSealed ? 10 : 12,
+        color: info.chicotSealed ? '#c084fc' : P.gold
+      });
 
       const targetStr = formatNum(game.targetScore);
       const scoreStr = formatNum(game.displayRoundScore);
@@ -552,7 +570,7 @@
       });
       ctx.restore();
 
-      // Money Panel + dynamic 5 or 10 interest pips (seed_money!)
+      // Money Panel + dynamic 5 / 10 / 20 interest pips (seed_money / money_tree!)
       const mScale = 1 + (bumps.money || 0) * 0.1;
       const maxInt = game.api.getMaxInterest();
       const interestCount = Math.min(maxInt, Math.floor(game.money / 5));
@@ -563,26 +581,45 @@
         bg: '#23242e',
         border: '#f59e0b'
       });
-      text('$' + formatNum(game.money), 0, -16, {
-        size: 20,
+      text('$' + formatNum(game.money), 0, maxInt > 10 ? -19 : -16, {
+        size: maxInt > 10 ? 18 : 20,
         color: P.gold,
         align: 'center',
         bold: true
       });
       text('利息', -86, 9, { size: 10, color: P.textMuted, align: 'left' });
-      const pipStep = maxInt > 5 ? 12 : 16;
-      const pipW = maxInt > 5 ? 8 : 10;
-      const startPipX = maxInt > 5 ? -52 : -26;
-      for (let ip = 0; ip < maxInt; ip++) {
-        const px = startPipX + ip * pipStep;
-        const py = 11;
-        ctx.fillStyle = '#090c12';
-        ctx.fillRect(px - 1, py - 1, pipW, 8);
-        ctx.fillStyle = ip < interestCount ? '#ffd166' : '#334155';
-        ctx.fillRect(px, py, pipW - 2, 6);
-        if (ip < interestCount) {
-          ctx.fillStyle = '#fef9c3';
-          ctx.fillRect(px + 1, py + 1, 2, 2);
+      if (maxInt > 10) {
+        // Two crisp rows of 10 pips for Money Tree ($20 cap) strictly inside moneyBox
+        const perRow = 10;
+        for (let ip = 0; ip < maxInt; ip++) {
+          const row = Math.floor(ip / perRow);
+          const col = ip % perRow;
+          const px = -52 + col * 14;
+          const py = 5 + row * 8;
+          ctx.fillStyle = '#090c12';
+          ctx.fillRect(px - 1, py - 1, 10, 6);
+          ctx.fillStyle = ip < interestCount ? '#ffd166' : '#334155';
+          ctx.fillRect(px, py, 8, 4);
+          if (ip < interestCount) {
+            ctx.fillStyle = '#fef9c3';
+            ctx.fillRect(px + 1, py + 1, 2, 1);
+          }
+        }
+      } else {
+        const pipStep = maxInt > 5 ? 12 : 16;
+        const pipW = maxInt > 5 ? 8 : 10;
+        const startPipX = maxInt > 5 ? -52 : -26;
+        for (let ip = 0; ip < maxInt; ip++) {
+          const px = startPipX + ip * pipStep;
+          const py = 11;
+          ctx.fillStyle = '#090c12';
+          ctx.fillRect(px - 1, py - 1, pipW, 8);
+          ctx.fillStyle = ip < interestCount ? '#ffd166' : '#334155';
+          ctx.fillRect(px, py, pipW - 2, 6);
+          if (ip < interestCount) {
+            ctx.fillStyle = '#fef9c3';
+            ctx.fillRect(px + 1, py + 1, 2, 2);
+          }
         }
       }
       ctx.restore();
@@ -590,13 +627,20 @@
       // Boss Effect / Stats
       if (info.boss) {
         drawPanel(R.infoBox.x, R.infoBox.y, R.infoBox.w, R.infoBox.h, {
-          bg: '#2b121b',
-          border: '#e63946'
+          bg: info.chicotSealed ? '#1f1230' : '#2b121b',
+          border: info.chicotSealed ? '#a855f7' : '#e63946'
         });
-        text('Boss 效果', R.infoBox.x + 10, R.infoBox.y + 6, { size: 11, color: '#ff758f', bold: true });
-        const bossLines = wrapText(info.boss.desc, R.infoBox.w - 20, 12, false);
+        text(info.chicotSealed ? 'Boss 效果 (奇科已封印)' : 'Boss 效果', R.infoBox.x + 10, R.infoBox.y + 6, {
+          size: 11,
+          color: info.chicotSealed ? '#d8b4fe' : '#ff758f',
+          bold: true
+        });
+        const bossLines = wrapText(info.chicotSealed ? '已无效: ' + info.boss.desc : info.boss.desc, R.infoBox.w - 20, 12, false);
         for (let i = 0; i < Math.min(2, bossLines.length); i++) {
-          text(bossLines[i], R.infoBox.x + 10, R.infoBox.y + 23 + i * 15, { size: 12, color: P.textMain });
+          text(bossLines[i], R.infoBox.x + 10, R.infoBox.y + 23 + i * 15, {
+            size: 12,
+            color: info.chicotSealed ? '#94a3b8' : P.textMain
+          });
         }
       } else {
         drawPanel(R.infoBox.x, R.infoBox.y, R.infoBox.w, R.infoBox.h, {
@@ -650,7 +694,7 @@
       const D = PJ.DATA;
       const JB = L.JOKER_BAR;
       const reduced = !!(game.settings && game.settings.reducedMotion);
-      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay;
+      const modalOpen = isAnyModalOpen(game);
       const maxJ = game.api.getMaxJokers();
       const totalSlots = Math.max(5, game.jokers.length);
       const drag = ui.drag && ui.drag.kind === 'joker' ? ui.drag : null;
@@ -798,6 +842,7 @@
           }
         }
 
+        const isDebuffed = !!(jk.debuffed || jk.bossDisabled);
         ctx.save();
         ctx.translate(drawX + slot.w / 2 + sx, slot.y + slot.h / 2 + sy + (sel ? -4 : hov ? -2 : 0));
         if (jk.rot) ctx.rotate(jk.rot);
@@ -808,6 +853,9 @@
           copyTargetHighlight: i === copyTargetIdx,
           flash: jk.flash,
           edition: jk.edition,
+          stickers: jk.stickers,
+          perishRounds: jk.perishRounds,
+          debuffed: isDebuffed,
           liveBadge: live,
           liveBadgeColor: liveCol,
           liveBadgeBg: liveBg,
@@ -817,11 +865,23 @@
         });
         ctx.restore();
 
+        if (isDebuffed) {
+          tipLines.unshift(jk.bossDisabled ? '【已被猩红之心禁用】本手不触发效果' : '【已易腐失效】不触发效果');
+        }
         if (jk.edition && D.EDITIONS[jk.edition]) {
           tipLines.push('版本【' + D.EDITIONS[jk.edition].name + '】: ' + D.EDITIONS[jk.edition].desc);
         }
+        if (jk.stickers && jk.stickers.length > 0 && D.STICKERS) {
+          jk.stickers.forEach((sid) => {
+            const st = D.STICKERS[sid];
+            if (!st) return;
+            const extra = sid === 'perishable' ? ' (剩余 ' + Math.max(0, jk.perishRounds || 0) + ' 回合)' : '';
+            tipLines.push('贴纸【' + st.name + '】: ' + st.desc + extra);
+          });
+        }
         if (live && !(ci && ci.isCopyJoker)) tipLines.push('当前累计: ' + live);
-        tipLines.push('售价: $' + sellVal + ' (点击选中或直接拖拽换位)');
+        const isEternal = !!(jk.stickers && jk.stickers.includes('eternal'));
+        tipLines.push(isEternal ? '永恒小丑无法卖出 (可拖拽换位)' : '售价: $' + sellVal + ' (点击选中或直接拖拽换位)');
 
         addHit(
           drawX,
@@ -851,7 +911,7 @@
     function drawConsumableBar(game) {
       const CB = L.CONSUMABLE_BAR;
       const maxC = game.api.getMaxConsumables();
-      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay;
+      const modalOpen = isAnyModalOpen(game);
       const reduced = !!(game.settings && game.settings.reducedMotion);
 
       drawPanel(CB.x, CB.y, CB.w, CB.h, {
@@ -872,40 +932,66 @@
           shadow: false,
           bevel: false
         });
+      }
 
-        if (i < game.consumables.length) {
-          const item = game.consumables[i];
-          const def = game.api.getConsumableDef(item);
-          const sel = game.selectedConsumableIdx === i;
-          const hov = !modalOpen && game.phase !== 'busy' && isHoveredRect(slot.x, slot.y, slot.w, slot.h);
-          const dy = sel ? -3 : hov ? -2 : 0;
-
-          if (item.kind === 'tarot') {
-            PJ.ART.drawTarotCard(ctx, item.id, slot.x, slot.y + dy, slot.w, slot.h, { selected: sel, hovered: hov, fontStack: FONT_STACK });
-          } else if (item.kind === 'spectral') {
-            PJ.ART.drawSpectralCard(ctx, item.id, slot.x, slot.y + dy, slot.w, slot.h, { selected: sel, hovered: hov, fontStack: FONT_STACK });
-          } else if (item.kind === 'planet') {
-            PJ.ART.drawPlanetCard(ctx, def.handId, slot.x, slot.y + dy, slot.w, slot.h, { hovered: hov, time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
+      // Topmost hover check right-to-left (handles compressed 4+ Perkeo negative overflow cleanly)
+      let hovConsIdx = -1;
+      if (!modalOpen && game.phase !== 'busy') {
+        for (let i = game.consumables.length - 1; i >= 0; i--) {
+          const slot = L.consumableSlotPos(i, maxC);
+          if (isHoveredRect(slot.x, slot.y, slot.w, slot.h)) {
+            hovConsIdx = i;
+            break;
           }
-
-          const sellVal = Math.max(1, Math.floor(((def && def.cost) || 3) / 2));
-          const kindLabel = item.kind === 'tarot' ? '塔罗牌' : item.kind === 'spectral' ? '幻灵牌' : '星球牌';
-          addHit(
-            slot.x,
-            slot.y,
-            slot.w,
-            slot.h,
-            () => game.api.selectConsumable(i),
-            game.phase !== 'busy',
-            sel
-              ? null
-              : {
-                  title: (def ? def.name : item.id) + ' [' + kindLabel + ']',
-                  lines: [def ? def.desc : '', '点击选中使用或卖出 ($' + sellVal + ')']
-                }
-          );
         }
       }
+
+      const drawOneCons = (i) => {
+        const slot = L.consumableSlotPos(i, maxC);
+        const item = game.consumables[i];
+        const def = game.api.getConsumableDef(item);
+        const sel = game.selectedConsumableIdx === i;
+        const hov = i === hovConsIdx;
+        const dy = sel ? -3 : hov ? -2 : 0;
+
+        if (item.kind === 'tarot') {
+          PJ.ART.drawTarotCard(ctx, item.id, slot.x, slot.y + dy, slot.w, slot.h, { selected: sel, hovered: hov, fontStack: FONT_STACK });
+        } else if (item.kind === 'spectral') {
+          PJ.ART.drawSpectralCard(ctx, item.id, slot.x, slot.y + dy, slot.w, slot.h, { selected: sel, hovered: hov, fontStack: FONT_STACK });
+        } else if (item.kind === 'planet') {
+          PJ.ART.drawPlanetCard(ctx, def.handId, slot.x, slot.y + dy, slot.w, slot.h, { hovered: hov, time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
+        }
+
+        if (item.negative) {
+          drawBox(slot.x + 3, slot.y + dy + 3, 24, 12, '#1e0b36', '#c084fc');
+          text('负片', slot.x + 15, slot.y + dy + 9, { size: 8, color: '#e879f9', align: 'center', baseline: 'middle', bold: true, shadow: false });
+        }
+
+        const sellVal = Math.max(1, Math.floor(((def && def.cost) || 3) / 2));
+        const kindLabel = item.kind === 'tarot' ? '塔罗牌' : item.kind === 'spectral' ? '幻灵牌' : '星球牌';
+        const cTipLines = [def ? def.desc : ''];
+        if (item.negative) cTipLines.push('【负片】由佩尔科复制，不占用消耗品槽位');
+        cTipLines.push('点击选中使用或卖出 ($' + sellVal + ')');
+        addHit(
+          slot.x,
+          slot.y,
+          slot.w,
+          slot.h,
+          () => game.api.selectConsumable(i),
+          game.phase !== 'busy',
+          sel
+            ? null
+            : {
+                title: (def ? def.name : item.id) + ' [' + kindLabel + ']',
+                lines: cTipLines
+              }
+        );
+      };
+
+      for (let i = 0; i < game.consumables.length; i++) {
+        if (i !== hovConsIdx) drawOneCons(i);
+      }
+      if (hovConsIdx >= 0) drawOneCons(hovConsIdx);
     }
 
     function drawJokerActionBar(game) {
@@ -946,11 +1032,14 @@
         onClick: () => game.api.moveOwnedJoker(1)
       }, game);
 
-      button(bar.x + 82, bar.y + 4, 64, 26, '卖 $' + sellVal, {
-        bg: '#b91c1c',
-        hoverBg: '#dc2626',
+      const isEternal = !!(jk.stickers && jk.stickers.includes('eternal'));
+      button(bar.x + 82, bar.y + 4, 64, 26, isEternal ? '永恒' : '卖 $' + sellVal, {
+        bg: isEternal ? '#3b0764' : '#b91c1c',
+        hoverBg: isEternal ? '#4c1d95' : '#dc2626',
         size: 12,
-        onClick: () => game.api.sellOwnedJoker()
+        enabled: !isEternal,
+        onClick: () => game.api.sellOwnedJoker(),
+        tooltip: isEternal ? { title: '永恒小丑', lines: ['附带永恒贴纸，无法被卖出'] } : null
       }, game);
     }
 
@@ -987,6 +1076,8 @@
           useTip = { title: '需要目标小丑', lines: ['需要至少拥有 1 张无版本小丑牌'] };
         } else if (def.targetType === 'hand_any') {
           useTip = { title: '仅限对局中使用', lines: ['进入盲注发牌后即可使用'] };
+        } else if (def.targetType === 'soul') {
+          useTip = { title: '小丑槽位已满', lines: ['请先卖出顶部小丑，再召唤传奇小丑'] };
         }
       }
 
@@ -1025,6 +1116,25 @@
         }, game);
       }
 
+      const prog = PJ.PROFILE ? PJ.PROFILE.getDiscoveryProgress(game._profileStorage || game._storage) : null;
+      const colX = typeof window !== 'undefined' && window.PJ_HUB_URL ? 126 : 32;
+      button(colX, 28, 138, 30, '图鉴与生涯' + (prog ? ' ' + prog.pct + '%' : ''), {
+        bg: '#2e1065',
+        hoverBg: '#4c1d95',
+        border: '#c084fc',
+        size: 12,
+        onClick: () => {
+          PJ.AUDIO.unlock();
+          game.api.toggleCollection(true);
+        },
+        tooltip: {
+          title: '局外图鉴与生涯统计',
+          lines: prog
+            ? ['已发现 ' + prog.foundAll + ' / ' + prog.totalAll + ' (' + prog.pct + '%)', '查看 8 套牌组通关勋章与生涯记录']
+            : ['查看图鉴与生涯记录']
+        }
+      }, game);
+
       const showcase = ['blueprint', 'hanging_chad', 'joker', 'baron', 'cavendish'];
       const showcaseEd = ['foil', null, null, 'holo', 'poly'];
       for (let i = 0; i < showcase.length; i++) {
@@ -1055,11 +1165,15 @@
       drawPanel(W / 2 - 110, 294, 220, 28, { bg: 'rgba(18, 26, 40, 0.88)', border: '#38bdf8', shadow: false });
       text('PIXEL JOKER · FULL BUILD', W / 2, 308, { size: 13, color: '#7dd3fc', align: 'center', baseline: 'middle', bold: true });
 
-      text('56 张小丑 · 塔罗/幻灵改牌 · 卡包优惠券 · 挑战 8 底注', W / 2, 338, { size: 15, color: '#e2e8f0', align: 'center' });
+      text('62 张小丑 · 8 套起始牌组 · 6 级筹码难度 · 种子局与图鉴', W / 2, 338, { size: 15, color: '#e2e8f0', align: 'center' });
 
       const summary = game.api.getSavedSummary ? game.api.getSavedSummary() : null;
       const tb = L.titleButtons(!!summary);
       if (summary && tb.resume) {
+        const dDef = PJ.DATA.DECK_MAP && PJ.DATA.DECK_MAP[summary.deckId || 'red'];
+        const sDef = PJ.DATA.STAKE_MAP && PJ.DATA.STAKE_MAP[summary.stakeId || 'white'];
+        const dShort = dDef ? dDef.short : '红牌组';
+        const sShort = sDef ? sDef.short : '白注';
         button(tb.resume.x, tb.resume.y, tb.resume.w, tb.resume.h, '继续对局', {
           bg: '#15803d',
           hoverBg: '#16a34a',
@@ -1074,13 +1188,14 @@
           tooltip: {
             title: '继续上次自动保存的对局',
             lines: [
+              '配置: ' + dShort + ' · ' + sShort + (summary.seeded ? ' · 种子局' : ''),
               '进度: Ante ' + summary.ante + (summary.endless ? ' (无尽)' : '/8') + ' · $' + summary.money,
               '阵容: ' + summary.jokerCount + ' 张小丑 · ' + summary.deckCount + ' 张牌组'
             ]
           }
         }, game);
 
-        const subText = 'Ante ' + summary.ante + (summary.endless ? '(无尽)' : '/8') + ' · $' + summary.money + ' · ' + summary.jokerCount + '小丑';
+        const subText = dShort + '·' + sShort + ' · Ante ' + summary.ante + (summary.endless ? '(无尽)' : '/8') + ' · $' + summary.money;
         text(subText, tb.resume.x + tb.resume.w / 2, tb.resume.y + tb.resume.h + 8, {
           size: 11,
           color: '#86efac',
@@ -1096,11 +1211,11 @@
           bold: true,
           onClick: () => {
             PJ.AUDIO.unlock();
-            game.api.startNewRun();
+            game.api.openRunSetup(true);
           },
           tooltip: {
-            title: '开启全新一局',
-            lines: ['将覆盖当前自动存档']
+            title: '选择牌组、难度与种子',
+            lines: ['开局后将覆盖当前自动存档']
           }
         }, game);
       } else {
@@ -1113,7 +1228,7 @@
           hotkey: 'Enter',
           onClick: () => {
             PJ.AUDIO.unlock();
-            game.api.startNewRun();
+            game.api.openRunSetup(true);
           }
         }, game);
       }
@@ -1204,11 +1319,12 @@
         });
 
         if (info.boss) {
-          const lines = wrapText(info.boss.desc, rect.w - 28, 12, false);
+          const bossDesc = info.chicotSealed ? '★ 奇科已封印此 Boss 效果' : info.boss.desc;
+          const lines = wrapText(bossDesc, rect.w - 28, 12, false);
           for (let li = 0; li < Math.min(2, lines.length); li++) {
             text(lines[li], rect.cx, by + 186 + li * 16, {
               size: 12,
-              color: isPassed ? '#64748b' : '#fda4af',
+              color: isPassed ? '#64748b' : info.chicotSealed ? '#d8b4fe' : '#fda4af',
               align: 'center'
             });
           }
@@ -1302,7 +1418,7 @@
 
     function drawDeckStack(game) {
       const dp = L.deckPos();
-      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay;
+      const modalOpen = isAnyModalOpen(game);
       const hov = !modalOpen && isHoveredRect(dp.x - 4, dp.y - 12, dp.w + 8, dp.h + 44);
       const layers = game.deck.length === 0 ? 0 : Math.min(6, Math.max(1, Math.ceil(game.deck.length / 9)));
 
@@ -1413,7 +1529,7 @@
     function drawInteractiveHand(game, cards, selSet, boss, allowScoringHint) {
       const reduced = !!(game.settings && game.settings.reducedMotion);
       const hc = !!(game.settings && game.settings.highContrastSuits);
-      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay;
+      const modalOpen = isAnyModalOpen(game);
       const canClick = game.state === 'pack' || game.phase === 'select';
       const drag = ui.drag && ui.drag.kind === 'hand' ? ui.drag : null;
 
@@ -1636,11 +1752,17 @@
         ctx.restore();
       };
 
-      drawRow(CP.y + 76, '盲注基础奖金', info.reward, P.gold, info.reward, 0.06);
-      drawRow(CP.y + 108, '剩余出牌 (' + game.handsLeft + ' × $1)', info.handsBonus, P.chips, info.handsBonus, 0.18);
-      drawRow(CP.y + 140, '储蓄利息 (上限 $' + game.api.getMaxInterest() + ')', info.interest, P.gold, info.interest, 0.30);
+      drawRow(CP.y + 72, '盲注基础奖金', info.reward, P.gold, info.reward, 0.06);
+      drawRow(CP.y + 100, '剩余出牌 (' + game.handsLeft + ' × $1)', info.handsBonus, P.chips, info.handsBonus, 0.16);
+      drawRow(CP.y + 128, '储蓄利息 (上限 $' + game.api.getMaxInterest() + ')', info.interest, P.gold, info.interest, 0.26);
+      let nextRowY = CP.y + 156;
       if (info.extraBonus > 0) {
-        drawRow(CP.y + 172, '黄金牌 / 小丑 / 投资标签', Math.min(10, Math.ceil(info.extraBonus / 3)), P.green, info.extraBonus, 0.42);
+        drawRow(nextRowY, '黄金牌 / 小丑 / 投资标签', Math.min(10, Math.ceil(info.extraBonus / 3)), P.green, info.extraBonus, 0.34);
+        nextRowY += 26;
+      }
+      if (info.rentalFee > 0 && t >= 0.4) {
+        text('租借小丑租金', CP.x + 36, nextRowY, { size: 14, color: '#fda4af' });
+        text('-$' + info.rentalFee, CP.x + CP.w - 36, nextRowY, { size: 16, color: '#ef4444', align: 'right', bold: true });
       }
 
       if (t >= 0.48) {
@@ -1649,12 +1771,14 @@
         const pop = Math.min(1, (t - 0.48) / 0.16);
         ctx.save();
         ctx.globalAlpha = pop;
-        text('本关合计获得', CP.x + 36, CP.y + 220, { size: 17, color: '#ffffff', bold: true });
-        text('$' + info.total, CP.x + CP.w - 36, CP.y + 216, { size: 24, color: '#fde047', align: 'right', bold: true });
+        text('本关净收益', CP.x + 36, CP.y + 220, { size: 17, color: '#ffffff', bold: true });
+        const totStr = info.total >= 0 ? '$' + info.total : '-$' + Math.abs(info.total);
+        text(totStr, CP.x + CP.w - 36, CP.y + 216, { size: 24, color: info.total >= 0 ? '#fde047' : '#fb7185', align: 'right', bold: true });
         ctx.restore();
       }
 
-      button(cx - 110, CP.y + 266, 220, 46, '领取 $' + info.total, {
+      const btnTxt = info.total >= 0 ? '领取 $' + info.total : '结算继续 (-$' + Math.abs(info.total) + ')';
+      button(cx - 110, CP.y + 266, 220, 46, btnTxt, {
         bg: '#15803d',
         hoverBg: '#16a34a',
         border: P.gold,
@@ -1669,7 +1793,7 @@
       const D = PJ.DATA;
       const SP = L.SHOP_PANEL;
       const reduced = !!(game.settings && game.settings.reducedMotion);
-      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay;
+      const modalOpen = isAnyModalOpen(game);
       const rerollPop = game.shopRerollT > 0 ? 1 - (game.shopRerollT / 0.24) * 0.12 : 1;
 
       drawPanel(SP.x, SP.y, SP.w, SP.h, { bg: 'rgba(15, 22, 36, 0.94)', border: '#475569' });
@@ -1682,9 +1806,10 @@
       text('★ 商店 SHOP ★', SP.x + 96, SP.y + 22, { size: 14, color: P.gold, align: 'center', baseline: 'middle', bold: true });
       ctx.restore();
 
-      if (game.vouchers.has('clearance')) {
-        drawBox(SP.x + 188, SP.y + 11, 76, 22, '#14532d', '#4ade80');
-        text('全场 75 折', SP.x + 226, SP.y + 22, { size: 11, color: '#86efac', align: 'center', baseline: 'middle', bold: true });
+      if (game.vouchers.has('liquidation') || game.vouchers.has('clearance')) {
+        const isHalf = game.vouchers.has('liquidation');
+        drawBox(SP.x + 188, SP.y + 11, 76, 22, isHalf ? '#450a0a' : '#14532d', isHalf ? '#fb7185' : '#4ade80');
+        text(isHalf ? '全场 5 折' : '全场 75 折', SP.x + 226, SP.y + 22, { size: 11, color: isHalf ? '#fecdd3' : '#86efac', align: 'center', baseline: 'middle', bold: true });
       }
 
       // Place wallet indicator center-left so right-side Consumables action bar never obscures it
@@ -1696,16 +1821,17 @@
         bold: true
       });
 
-      // TOP SHELF: 2 or 3 Main Shop Items (Joker / Tarot / Planet)
+      // TOP SHELF: 2, 3, or 4 Main Shop Items (Joker / Tarot / Spectral / Planet)
       const totalItems = game.shopItems.length;
       for (let i = 0; i < totalItems; i++) {
         const item = game.shopItems[i];
         const sr = L.shopItemRect(i, totalItems);
         const isJoker = item.kind === 'joker';
         const isTarot = item.kind === 'tarot';
+        const isSpectral = item.kind === 'spectral';
         const def = isJoker ? D.JOKER_MAP[item.id] : game.api.getConsumableDef(item);
         const rar = isJoker ? D.RARITY_INFO[def.rarity] : null;
-        const borderCol = item.sold ? '#2a3342' : item.free ? '#4ade80' : isJoker ? rar.color : isTarot ? '#a855f7' : '#38bdf8';
+        const borderCol = item.sold ? '#2a3342' : item.free ? '#4ade80' : isJoker ? rar.color : isSpectral ? '#22d3ee' : isTarot ? '#a855f7' : '#38bdf8';
 
         drawPanel(sr.x, sr.y, sr.w, sr.h, { bg: item.sold ? '#141923' : '#20293a', border: borderCol });
 
@@ -1715,9 +1841,10 @@
         }
 
         const hovCard = !modalOpen && isHoveredRect(sr.x, sr.y, sr.w, sr.h - 40);
-        const cardW = totalItems >= 3 ? 68 : 74;
-        const cardH = totalItems >= 3 ? 92 : 100;
-        const cx = sr.x + 10 + cardW / 2;
+        const cardW = totalItems >= 4 ? 54 : totalItems >= 3 ? 68 : 74;
+        const cardH = totalItems >= 4 ? 76 : totalItems >= 3 ? 92 : 100;
+        const padL = totalItems >= 4 ? 7 : 10;
+        const cx = sr.x + padL + cardW / 2;
         const cy = sr.y + 10 + cardH / 2;
 
         ctx.save();
@@ -1727,39 +1854,44 @@
           PJ.ART.drawJokerCard(ctx, item.id, -cardW / 2, -cardH / 2, cardW, cardH, {
             hovered: hovCard,
             edition: item.edition,
+            stickers: item.stickers,
+            perishRounds: 5,
             time: game.realTime,
             reducedMotion: reduced,
             fontStack: FONT_STACK
           });
         } else if (isTarot) {
           PJ.ART.drawTarotCard(ctx, item.id, -cardW / 2, -cardH / 2, cardW, cardH, { hovered: hovCard, fontStack: FONT_STACK });
+        } else if (isSpectral) {
+          PJ.ART.drawSpectralCard(ctx, item.id, -cardW / 2, -cardH / 2, cardW, cardH, { hovered: hovCard, fontStack: FONT_STACK });
         } else {
           PJ.ART.drawPlanetCard(ctx, item.handId, -cardW / 2, -cardH / 2, cardW, cardH, { hovered: hovCard, time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
         }
         ctx.restore();
 
         // Right-column details
-        const infoX = sr.x + 10 + cardW + 10;
-        const infoW = sr.w - (cardW + 28);
+        const infoX = sr.x + padL + cardW + (totalItems >= 4 ? 7 : 10);
+        const infoW = sr.w - (cardW + padL * 2 + (totalItems >= 4 ? 7 : 10));
         text(def.name, infoX, sr.y + 10, {
-          size: fitFontSize(def.name, infoW, 14, 11, true),
+          size: fitFontSize(def.name, infoW, totalItems >= 4 ? 12 : 14, 10, true),
           color: P.textMain,
           bold: true
         });
 
-        let subLabel = isJoker ? rar.name + '小丑' : isTarot ? '塔罗牌 (入消耗品)' : '星球牌 (立即升级)';
+        let subLabel = isJoker ? rar.name + '小丑' : isSpectral ? '幻灵牌' : isTarot ? '塔罗牌' : '星球牌';
         if (isJoker && item.edition && D.EDITIONS[item.edition]) {
           subLabel += ' · ' + D.EDITIONS[item.edition].name;
         }
-        text(subLabel, infoX, sr.y + 29, {
+        text(subLabel, infoX, sr.y + 27, {
           size: fitFontSize(subLabel, infoW, 11, 9, true),
           color: borderCol,
           bold: true
         });
 
-        const descLines = wrapText(def.desc, infoW, 11, false);
+        const descSize = totalItems >= 4 ? 10 : 11;
+        const descLines = wrapText(def.desc, infoW, descSize, false);
         for (let li = 0; li < Math.min(3, descLines.length); li++) {
-          text(descLines[li], infoX, sr.y + 47 + li * 15, { size: 11, color: P.textSub });
+          text(descLines[li], infoX, sr.y + 44 + li * (descSize + 4), { size: descSize, color: P.textSub });
         }
 
         // Buy button along bottom
@@ -1768,22 +1900,30 @@
         if (isJoker) {
           const cap = game.api.getMaxJokers() + (item.edition === 'negative' ? 1 : 0);
           if (game.jokers.length >= cap) { canBuy = false; btnLabel = '小丑槽已满'; }
-        } else if (isTarot) {
+        } else if (isTarot || isSpectral) {
           if (game.consumables.length >= game.api.getMaxConsumables()) { canBuy = false; btnLabel = '消耗品已满'; }
         }
 
-        button(sr.x + 10, sr.y + sr.h - 38, sr.w - 20, 30, btnLabel, {
-          bg: item.free ? '#15803d' : isTarot ? '#7c3aed' : item.kind === 'planet' ? '#0e7490' : '#1d5bbf',
-          hoverBg: item.free ? '#16a34a' : isTarot ? '#8b5cf6' : item.kind === 'planet' ? '#0891b2' : '#2563eb',
+        const itemTipLines = [def.desc];
+        if (isJoker && item.stickers && item.stickers.length > 0 && D.STICKERS) {
+          item.stickers.forEach((sid) => {
+            if (D.STICKERS[sid]) itemTipLines.push('贴纸【' + D.STICKERS[sid].name + '】: ' + D.STICKERS[sid].desc);
+          });
+        }
+        itemTipLines.push(item.free ? '标签免费赠送!' : '价格: $' + item.cost);
+
+        button(sr.x + 8, sr.y + sr.h - 36, sr.w - 16, 28, btnLabel, {
+          bg: item.free ? '#15803d' : isSpectral ? '#0891b2' : isTarot ? '#7c3aed' : item.kind === 'planet' ? '#0e7490' : '#1d5bbf',
+          hoverBg: item.free ? '#16a34a' : isSpectral ? '#06b6d4' : isTarot ? '#8b5cf6' : item.kind === 'planet' ? '#0891b2' : '#2563eb',
           enabled: canBuy,
-          size: 13,
+          size: totalItems >= 4 ? 12 : 13,
           onClick: () => game.api.buyShopItem(i),
-          tooltip: { title: def.name, lines: [def.desc] }
+          tooltip: { title: def.name, lines: itemTipLines }
         }, game);
 
-        addHit(sr.x, sr.y, sr.w, sr.h - 42, () => {}, true, {
+        addHit(sr.x, sr.y, sr.w, sr.h - 40, () => {}, true, {
           title: def.name + (isJoker && item.edition ? ' [' + D.EDITIONS[item.edition].name + ']' : ''),
-          lines: [def.desc, item.free ? '标签免费赠送!' : '价格: $' + item.cost]
+          lines: itemTipLines
         });
       }
 
@@ -1812,8 +1952,13 @@
         border: '#334155',
         shadow: false
       });
-      const vList = Array.from(game.vouchers).map((vid) => D.VOUCHER_MAP[vid].name);
-      text('优惠券: ' + vList.length + '  ·  标签: ' + game.activeTags.length, SC.tagsStrip.x + SC.tagsStrip.w / 2, SC.tagsStrip.y + 18, {
+      const vList = Array.from(game.vouchers)
+        .map((vid) => D.VOUCHER_MAP && D.VOUCHER_MAP[vid] ? D.VOUCHER_MAP[vid].name : null)
+        .filter(Boolean);
+      const tList = (game.activeTags || [])
+        .map((id) => D.SKIP_TAG_MAP && D.SKIP_TAG_MAP[id] ? D.SKIP_TAG_MAP[id].name : null)
+        .filter(Boolean);
+      text('优惠券: ' + vList.length + '  ·  标签: ' + tList.length, SC.tagsStrip.x + SC.tagsStrip.w / 2, SC.tagsStrip.y + 18, {
         size: 11,
         color: P.textSub,
         align: 'center',
@@ -1823,7 +1968,7 @@
         title: '已拥有永久增益',
         lines: [
           '优惠券: ' + (vList.length ? vList.join(' / ') : '暂无'),
-          '待触发标签: ' + (game.activeTags.length ? game.activeTags.map((id) => D.SKIP_TAG_MAP[id].name).join(' / ') : '暂无')
+          '待触发标签: ' + (tList.length ? tList.join(' / ') : '暂无')
         ]
       });
 
@@ -1895,7 +2040,7 @@
       if (!ps) return;
       const reduced = !!(game.settings && game.settings.reducedMotion);
       const hc = !!(game.settings && game.settings.highContrastSuits);
-      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay;
+      const modalOpen = isAnyModalOpen(game);
       const tc = L.tableCenter();
 
       // Header Banner + Skip Button
@@ -1983,7 +2128,15 @@
         } else if (opt.kind === 'planet') {
           PJ.ART.drawPlanetCard(ctx, opt.handId, cx, cy, cw, ch, { hovered: hov, time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
         } else if (opt.kind === 'joker') {
-          PJ.ART.drawJokerCard(ctx, opt.id, cx, cy, cw, ch, { hovered: hov, edition: opt.edition, time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
+          PJ.ART.drawJokerCard(ctx, opt.id, cx, cy, cw, ch, {
+            hovered: hov,
+            edition: opt.edition,
+            stickers: opt.stickers,
+            perishRounds: 5,
+            time: game.realTime,
+            reducedMotion: reduced,
+            fontStack: FONT_STACK
+          });
         } else if (opt.kind === 'card') {
           PJ.ART.drawPlayingCard(ctx, opt.card, cx, cy, cw, ch, { hovered: hov, highContrast: hc, time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
         }
@@ -1993,18 +2146,25 @@
           text(dLines[li], or.cx, or.y + 96 + li * 13, { size: 10, color: P.textSub, align: 'center' });
         }
 
+        const optTipLines = [desc];
+        if (opt.kind === 'joker' && opt.stickers && opt.stickers.length > 0 && D.STICKERS) {
+          opt.stickers.forEach((sid) => {
+            if (D.STICKERS[sid]) optTipLines.push('贴纸【' + D.STICKERS[sid].name + '】: ' + D.STICKERS[sid].desc);
+          });
+        }
+
         button(or.x + 14, or.y + or.h - 32, or.w - 28, 26, btnLabel, {
           bg: '#1d5bbf',
           hoverBg: '#2563eb',
           enabled: canPick,
           size: 12,
           onClick: () => game.api.pickPackOption(i),
-          tooltip: { title, lines: [desc] }
+          tooltip: { title, lines: optTipLines }
         }, game);
 
         addHit(or.x, or.y, or.w, or.h - 34, () => game.api.pickPackOption(i), canPick, {
           title,
-          lines: [desc]
+          lines: optTipLines
         });
         ctx.restore();
       }
@@ -2037,34 +2197,72 @@
     function drawEndModal(game, isWin) {
       const EP = L.END_PANEL;
       const cx = EP.x + EP.w / 2;
+      const dDef = PJ.DATA.DECK_MAP && PJ.DATA.DECK_MAP[game.deckId || 'red'];
+      const sDef = PJ.DATA.STAKE_MAP && PJ.DATA.STAKE_MAP[game.stakeId || 'white'];
+      const titleBadge = game.lastBuildTitle || (PJ.PROFILE ? PJ.PROFILE.computeBuildTitle(game) : { title: '像素牌手', color: P.gold });
+      const seedFmt = PJ.RNG ? PJ.RNG.formatSeed(game.seed) : game.seed;
+      const copied = game.realTime < ui.seedCopiedUntil;
 
-      drawPanel(EP.x, EP.y, EP.w, EP.h, { bg: 'rgba(16, 22, 34, 0.96)', border: isWin ? P.gold : '#ef4444' });
-      text(isWin ? '★ 恭喜通关! ★' : '游戏结束', cx, EP.y + 26, {
-        size: 28,
+      drawPanel(EP.x, EP.y - 16, EP.w, EP.h + 32, { bg: 'rgba(16, 22, 34, 0.96)', border: isWin ? P.gold : '#ef4444' });
+      text(isWin ? '★ 恭喜通关! ★' : '游戏结束', cx, EP.y + 4, {
+        size: 26,
         color: isWin ? P.gold : '#ff758f',
         align: 'center',
         bold: true
       });
 
-      drawPanel(EP.x + 48, EP.y + 82, EP.w - 96, 120, { bg: '#111824', border: '#334155', shadow: false });
+      // Build Title & Medal banner
+      drawPanel(cx - 118, EP.y + 38, 236, 24, { bg: '#1e1633', border: titleBadge.color, shadow: false, bevel: false });
+      text('流派称号：' + titleBadge.title, cx, EP.y + 50, {
+        size: 12,
+        color: titleBadge.color,
+        align: 'center',
+        baseline: 'middle',
+        bold: true
+      });
+
+      if (isWin && game.lastRunMedal && game.lastRunMedal.newMedal && sDef) {
+        text('★ 解锁 ' + (dDef ? dDef.name : '') + ' · ' + sDef.short + ' 通关勋章! ★', cx, EP.y + 68, {
+          size: 11,
+          color: '#fde047',
+          align: 'center',
+          bold: true
+        });
+      }
+
+      drawPanel(EP.x + 42, EP.y + 84, EP.w - 84, 146, { bg: '#111824', border: '#334155', shadow: false });
       const stats = [
+        ['配置', (dDef ? dDef.name : '红牌组') + ' · ' + (sDef ? sDef.short : '白注') + (game.seeded ? ' (种子局)' : '')],
         ['到达底注', 'Ante ' + game.ante + (game.endless ? ' (无尽)' : '')],
         ['单手最高分', formatNum(game.bestHand)],
         ['本局总出牌 / 牌组', game.handsPlayedTotal + ' 手  ·  ' + game.masterDeck.length + ' 张']
       ];
       for (let i = 0; i < stats.length; i++) {
-        const y = EP.y + 100 + i * 32;
-        text(stats[i][0], EP.x + 74, y, { size: 15, color: P.textSub });
-        text(stats[i][1], EP.x + EP.w - 74, y, { size: 16, color: i === 1 ? P.green : P.gold, align: 'right', bold: true });
+        const y = EP.y + 96 + i * 26;
+        text(stats[i][0], EP.x + 62, y, { size: 13, color: P.textSub });
+        text(stats[i][1], EP.x + EP.w - 62, y, { size: 14, color: i === 2 ? P.green : P.gold, align: 'right', bold: true });
       }
 
+      // Seed row with copy button
+      text('本局种子: ' + seedFmt, EP.x + 62, EP.y + 204, { size: 13, color: '#7dd3fc', bold: true });
+      button(EP.x + EP.w - 144, EP.y + 198, 84, 24, copied ? '已复制!' : '复制种子', {
+        bg: copied ? '#15803d' : '#1e3a5f',
+        hoverBg: copied ? '#16a34a' : '#2563eb',
+        size: 11,
+        onClick: () => {
+          if (PJ.UI && PJ.UI.copySeed) PJ.UI.copySeed(game.seed, () => { ui.seedCopiedUntil = game.realTime + 1.6; });
+          else ui.seedCopiedUntil = game.realTime + 1.6;
+          if (PJ.AUDIO) PJ.AUDIO.select(true);
+        }
+      }, game);
+
       if (isWin) {
-        button(EP.x + 34, EP.y + 234, 152, 44, '无尽模式', { bg: '#6d28d9', hoverBg: '#7c3aed', border: P.gold, size: 15, onClick: () => game.api.enterEndless() }, game);
-        button(EP.x + 204, EP.y + 234, 152, 44, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', size: 15, onClick: () => game.api.startNewRun() }, game);
-        button(EP.x + 374, EP.y + 234, 152, 44, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 15, onClick: () => game.api.returnToTitle() }, game);
+        button(EP.x + 34, EP.y + 248, 152, 42, '无尽模式', { bg: '#6d28d9', hoverBg: '#7c3aed', border: P.gold, size: 15, onClick: () => game.api.enterEndless() }, game);
+        button(EP.x + 204, EP.y + 248, 152, 42, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', size: 15, onClick: () => game.api.openRunSetup(true) }, game);
+        button(EP.x + 374, EP.y + 248, 152, 42, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 15, onClick: () => game.api.returnToTitle() }, game);
       } else {
-        button(EP.x + 74, EP.y + 234, 186, 44, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', border: P.gold, size: 16, onClick: () => game.api.startNewRun() }, game);
-        button(EP.x + 300, EP.y + 234, 186, 44, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 16, onClick: () => game.api.returnToTitle() }, game);
+        button(EP.x + 74, EP.y + 248, 186, 42, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', border: P.gold, size: 16, onClick: () => game.api.openRunSetup(true) }, game);
+        button(EP.x + 300, EP.y + 248, 186, 42, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 16, onClick: () => game.api.returnToTitle() }, game);
       }
     }
 
@@ -2182,6 +2380,10 @@
       const PM = L.PAUSE_MODAL;
       const cx = PM.x + PM.w / 2;
       const acfg = PJ.AUDIO && PJ.AUDIO.getConfig ? PJ.AUDIO.getConfig() : { muted: false, bgmLevel: 1, sfxLevel: 2, bgmLabel: '轻', sfxLabel: '中' };
+      const dDef = PJ.DATA.DECK_MAP && PJ.DATA.DECK_MAP[game.deckId || 'red'];
+      const sDef = PJ.DATA.STAKE_MAP && PJ.DATA.STAKE_MAP[game.stakeId || 'white'];
+      const seedFmt = PJ.RNG ? PJ.RNG.formatSeed(game.seed) : game.seed;
+      const copied = game.realTime < ui.seedCopiedUntil;
 
       ctx.fillStyle = 'rgba(5, 8, 16, 0.72)';
       ctx.fillRect(0, 0, W, H);
@@ -2190,15 +2392,35 @@
       drawPanel(PM.x, PM.y, PM.w, PM.h, { bg: '#161e2c', border: P.gold });
       addHit(PM.x, PM.y, PM.w, PM.h, () => {}, true, null, { isBackdrop: true });
 
-      text('游戏菜单', cx, PM.y + 14, { size: 21, color: P.gold, align: 'center', bold: true });
+      text('游戏菜单', cx, PM.y + 12, { size: 20, color: P.gold, align: 'center', bold: true });
       const info = game.api.getBlindInfo(game.blindIdx);
-      text('Ante ' + game.ante + (game.endless ? ' (无尽)' : '/8') + ' · ' + info.name + ' · 进度已自动保存', cx, PM.y + 42, {
+      text((dDef ? dDef.short : '红牌组') + ' · ' + (sDef ? sDef.short : '白注') + ' · Ante ' + game.ante + (game.endless ? '(无尽)' : '/8') + ' · ' + info.name, cx, PM.y + 38, {
         size: 11,
         color: '#86efac',
         align: 'center'
       });
 
-      button(cx - 120, PM.y + 66, 240, 34, '继续游戏', {
+      // Seed bar inside pause menu
+      drawBox(PM.x + 28, PM.y + 56, PM.w - 56, 26, '#0f1624', '#334155');
+      text('种子: ' + seedFmt + (game.seeded ? ' [种子局]' : ''), PM.x + 38, PM.y + 69, {
+        size: 11,
+        color: '#7dd3fc',
+        baseline: 'middle',
+        bold: true
+      });
+      button(PM.x + PM.w - 104, PM.y + 59, 68, 20, copied ? '已复制!' : '复制', {
+        bg: copied ? '#15803d' : '#1e3a5f',
+        hoverBg: copied ? '#16a34a' : '#2563eb',
+        size: 10,
+        inModal: true,
+        onClick: () => {
+          if (PJ.UI && PJ.UI.copySeed) PJ.UI.copySeed(game.seed, () => { ui.seedCopiedUntil = game.realTime + 1.6; });
+          else ui.seedCopiedUntil = game.realTime + 1.6;
+          if (PJ.AUDIO) PJ.AUDIO.select(true);
+        }
+      }, game);
+
+      button(cx - 124, PM.y + 92, 248, 32, '继续游戏', {
         bg: '#15803d',
         hoverBg: '#16a34a',
         size: 14,
@@ -2206,26 +2428,26 @@
         onClick: () => { game.showMenu = false; PJ.AUDIO.select(false); }
       }, game);
 
-      button(cx - 120, PM.y + 108, 240, 34, '重新开始本局', {
+      button(cx - 124, PM.y + 131, 248, 32, '重新开始本局', {
         bg: '#1d5bbf',
         hoverBg: '#2563eb',
         size: 14,
         inModal: true,
-        onClick: () => { PJ.AUDIO.select(true); game.api.startNewRun(); }
+        onClick: () => { PJ.AUDIO.select(true); game.api.startNewRun({ deckId: game.deckId, stakeId: game.stakeId, seed: game.seeded ? game.seed : '' }); }
       }, game);
 
-      button(cx - 120, PM.y + 150, 240, 34, '返回标题界面 (保留进度)', {
+      button(cx - 124, PM.y + 170, 248, 32, '返回标题界面 (保留进度)', {
         bg: '#b91c1c',
         hoverBg: '#dc2626',
-        size: 14,
+        size: 13,
         inModal: true,
         onClick: () => game.api.returnToTitle()
       }, game);
 
       // Audio Settings Section
       ctx.fillStyle = '#334155';
-      ctx.fillRect(PM.x + 28, PM.y + 196, PM.w - 56, 2);
-      text('音频设置', cx, PM.y + 204, { size: 12, color: P.gold, align: 'center', bold: true });
+      ctx.fillRect(PM.x + 28, PM.y + 212, PM.w - 56, 2);
+      text('音频设置', cx, PM.y + 219, { size: 12, color: P.gold, align: 'center', bold: true });
 
       const audioRows = [
         {
@@ -2243,7 +2465,7 @@
       ];
 
       for (let i = 0; i < audioRows.length; i++) {
-        const ry = PM.y + 226 + i * 34;
+        const ry = PM.y + 240 + i * 34;
         text(audioRows[i].label, PM.x + 34, ry + 7, { size: 12, color: P.textMain });
         button(PM.x + PM.w - 138, ry, 104, 28, audioRows[i].val, {
           bg: audioRows[i].active ? '#1d5bbf' : '#334155',
@@ -2256,8 +2478,8 @@
 
       // Visual Settings Section
       ctx.fillStyle = '#334155';
-      ctx.fillRect(PM.x + 28, PM.y + 300, PM.w - 56, 2);
-      text('视觉与动效设置', cx, PM.y + 308, { size: 12, color: P.gold, align: 'center', bold: true });
+      ctx.fillRect(PM.x + 28, PM.y + 314, PM.w - 56, 2);
+      text('视觉与动效设置', cx, PM.y + 321, { size: 12, color: P.gold, align: 'center', bold: true });
 
       const rows = [
         { label: '动效与震动强度', val: game.settings.reducedMotion ? '减弱' : '标准', active: !game.settings.reducedMotion, onClick: () => game.api.toggleSetting('reducedMotion') },
@@ -2266,7 +2488,7 @@
       ];
 
       for (let i = 0; i < rows.length; i++) {
-        const ry = PM.y + 330 + i * 34;
+        const ry = PM.y + 342 + i * 34;
         text(rows[i].label, PM.x + 34, ry + 7, { size: 12, color: P.textMain });
         button(PM.x + PM.w - 138, ry, 104, 28, rows[i].val, {
           bg: rows[i].active ? '#1d5bbf' : '#334155',
@@ -2276,6 +2498,360 @@
           onClick: rows[i].onClick
         }, game);
       }
+
+      text('进度每步自动保存至本机浏览器', cx, PM.y + PM.h - 24, { size: 10, color: P.textMuted, align: 'center' });
+    }
+
+    function drawRunSetupModal(game) {
+      const D = PJ.DATA;
+      const RM = L.RUN_SETUP_MODAL;
+      const cx = RM.x + RM.w / 2;
+      const cfg = game.runConfig || { deckId: 'red', stakeId: 'white', customSeed: '' };
+      const prof = PJ.PROFILE ? PJ.PROFILE.load(game._profileStorage || game._storage) : { deckWins: {} };
+
+      ctx.fillStyle = 'rgba(5, 8, 16, 0.78)';
+      ctx.fillRect(0, 0, W, H);
+      addHit(0, 0, W, H, () => { game.showRunSetup = false; }, true, null, { isBackdrop: true });
+
+      drawPanel(RM.x, RM.y, RM.w, RM.h, { bg: '#141c2b', border: P.gold });
+      addHit(RM.x, RM.y, RM.w, RM.h, () => {}, true, null, { isBackdrop: true });
+
+      text('新对局配置', cx, RM.y + 12, { size: 20, color: P.gold, align: 'center', bold: true });
+
+      // Section 1: 8 Starting Decks
+      text('1. 选择起始牌组', RM.x + 24, RM.y + 42, { size: 12, color: '#7dd3fc', bold: true });
+      const decks = D.DECKS || [];
+      const cardW = 82;
+      const cardH = 82;
+      const gap = 8;
+      const rowW = decks.length * cardW + Math.max(0, decks.length - 1) * gap;
+      const startX = Math.round(cx - rowW / 2);
+      const deckY = RM.y + 62;
+      for (let i = 0; i < decks.length; i++) {
+        const d = decks[i];
+        const dx = startX + i * (cardW + gap);
+        const sel = cfg.deckId === d.id;
+        const hov = isHoveredRect(dx, deckY, cardW, cardH);
+        const winTier = prof.deckWins && prof.deckWins[d.id] !== undefined ? prof.deckWins[d.id] : -1;
+        PJ.ART.drawDeckCard(ctx, d.id, dx, deckY + (sel ? -3 : hov ? -1 : 0), cardW, cardH, {
+          selected: sel,
+          hovered: hov,
+          winStakeTier: winTier,
+          fontStack: FONT_STACK
+        });
+        addHit(dx, deckY, cardW, cardH, () => {
+          game.api.setRunConfig({ deckId: d.id });
+          if (PJ.AUDIO) PJ.AUDIO.select(true);
+        }, true, {
+          title: d.name + (winTier >= 0 && D.STAKES[winTier] ? ' [' + D.STAKES[winTier].short + '已通关]' : ''),
+          lines: [d.desc]
+        });
+      }
+
+      const selDeck = (D.DECK_MAP && D.DECK_MAP[cfg.deckId]) || decks[0];
+      drawBox(RM.x + 24, RM.y + 152, RM.w - 48, 34, '#0f1624', selDeck ? selDeck.accent : '#334155');
+      if (selDeck) {
+        text(selDeck.name + '：', RM.x + 36, RM.y + 169, { size: 13, color: selDeck.accent, baseline: 'middle', bold: true });
+        text(selDeck.desc, RM.x + 114, RM.y + 169, { size: 12, color: P.textMain, baseline: 'middle' });
+      }
+
+      // Section 2: 6 Stakes Ladder
+      text('2. 选择筹码难度 (难度规则逐级叠加)', RM.x + 24, RM.y + 198, { size: 12, color: '#7dd3fc', bold: true });
+      const stakes = D.STAKES || [];
+      const stW = 112;
+      const stH = 54;
+      const stGap = 8;
+      const stRowW = stakes.length * stW + Math.max(0, stakes.length - 1) * stGap;
+      const stStartX = Math.round(cx - stRowW / 2);
+      const stY = RM.y + 218;
+      for (let i = 0; i < stakes.length; i++) {
+        const st = stakes[i];
+        const sx = stStartX + i * (stW + stGap);
+        const sel = cfg.stakeId === st.id;
+        const hov = isHoveredRect(sx, stY, stW, stH);
+        drawPanel(sx, stY + (sel ? -2 : 0), stW, stH, {
+          bg: sel ? '#24324a' : hov ? '#1c2638' : '#111824',
+          border: sel ? P.gold : hov ? st.border : '#334155',
+          shadow: false
+        });
+        PJ.ART.drawStakeChip(ctx, st.id, sx + 22, stY + (sel ? 25 : 27), 11, { selected: sel });
+        text(st.short, sx + 40, stY + (sel ? 16 : 18), { size: 13, color: sel ? P.gold : P.textMain, bold: true });
+        text('×' + st.targetMult.toFixed(2), sx + 40, stY + (sel ? 33 : 35), { size: 10, color: P.textMuted });
+        addHit(sx, stY, stW, stH, () => {
+          game.api.setRunConfig({ stakeId: st.id });
+          if (PJ.AUDIO) PJ.AUDIO.select(true);
+        }, true, { title: st.name, lines: [st.desc] });
+      }
+
+      const selStake = (D.STAKE_MAP && D.STAKE_MAP[cfg.stakeId]) || stakes[0];
+      const selStakeTextCol = selStake ? (selStake.id === 'black' ? selStake.border : selStake.color) : '#e2e8f0';
+      drawBox(RM.x + 24, RM.y + 280, RM.w - 48, 34, '#0f1624', selStakeTextCol);
+      if (selStake) {
+        text(selStake.name + '：', RM.x + 36, RM.y + 297, { size: 12, color: selStakeTextCol, baseline: 'middle', bold: true });
+        text(selStake.desc, RM.x + 132, RM.y + 297, { size: 12, color: P.textMain, baseline: 'middle' });
+      }
+
+      // Section 3: Seed Configuration
+      text('3. 对局种子 (可选，填同一种子即可复现完全相同的抽牌与商店)', RM.x + 24, RM.y + 328, { size: 12, color: '#7dd3fc', bold: true });
+      drawBox(RM.x + 24, RM.y + 348, RM.w - 48, 44, '#0f1624', cfg.customSeed ? '#38bdf8' : '#334155');
+      const seedLabel = cfg.customSeed
+        ? '指定种子: ' + (PJ.RNG ? PJ.RNG.formatSeed(cfg.customSeed) : cfg.customSeed) + '  (种子局不计入勋章)'
+        : '随机种子  (每次开局自动生成 8 位可分享种子码)';
+      text(seedLabel, RM.x + 38, RM.y + 370, {
+        size: 13,
+        color: cfg.customSeed ? '#7dd3fc' : P.textSub,
+        baseline: 'middle',
+        bold: !!cfg.customSeed
+      });
+
+      button(RM.x + RM.w - 134, RM.y + 356, 100, 28, '输入种子', {
+        bg: '#1e3a5f',
+        hoverBg: '#2563eb',
+        border: '#38bdf8',
+        size: 12,
+        inModal: true,
+        onClick: () => {
+          if (PJ.UI && PJ.UI.openSeedDialog) {
+            PJ.UI.openSeedDialog(cfg.customSeed, (val) => {
+              game.api.setRunConfig({ customSeed: val });
+              if (PJ.AUDIO) PJ.AUDIO.select(true);
+            });
+          }
+        }
+      }, game);
+
+      if (cfg.customSeed) {
+        button(RM.x + RM.w - 224, RM.y + 356, 82, 28, '改回随机', {
+          bg: '#475569',
+          hoverBg: '#64748b',
+          size: 11,
+          inModal: true,
+          onClick: () => {
+            game.api.setRunConfig({ customSeed: '' });
+            if (PJ.AUDIO) PJ.AUDIO.select(false);
+          }
+        }, game);
+      }
+
+      // Launch / Cancel footer
+      button(cx - 196, RM.y + RM.h - 58, 224, 42, '立即开打  ▶', {
+        bg: '#15803d',
+        hoverBg: '#16a34a',
+        border: P.gold,
+        size: 17,
+        bold: true,
+        inModal: true,
+        onClick: () => {
+          PJ.AUDIO.unlock();
+          game.api.startNewRun();
+        }
+      }, game);
+
+      button(cx + 46, RM.y + RM.h - 58, 150, 42, '返回', {
+        bg: '#3f4756',
+        hoverBg: '#566074',
+        size: 15,
+        inModal: true,
+        onClick: () => game.api.openRunSetup(false)
+      }, game);
+    }
+
+    function drawCollectionModal(game) {
+      const D = PJ.DATA;
+      const CM = L.COLLECTION_MODAL;
+      const cx = CM.x + CM.w / 2;
+      const reduced = !!(game.settings && game.settings.reducedMotion);
+      const prog = PJ.PROFILE ? PJ.PROFILE.getDiscoveryProgress(game._profileStorage || game._storage) : null;
+      const prof = prog ? prog.profile : { discovered: { jokers: [], tarots: [], spectrals: [], vouchers: [], bosses: [] }, deckWins: {}, stats: {} };
+
+      ctx.fillStyle = 'rgba(5, 8, 16, 0.78)';
+      ctx.fillRect(0, 0, W, H);
+      addHit(0, 0, W, H, () => { game.showCollection = false; }, true, null, { isBackdrop: true });
+
+      drawPanel(CM.x, CM.y, CM.w, CM.h, { bg: '#141c2b', border: '#c084fc' });
+      addHit(CM.x, CM.y, CM.w, CM.h, () => {}, true, null, { isBackdrop: true });
+
+      text('局外图鉴与生涯统计' + (prog ? '  (' + prog.foundAll + '/' + prog.totalAll + ' · ' + prog.pct + '%)' : ''), cx, CM.y + 12, {
+        size: 19,
+        color: P.gold,
+        align: 'center',
+        bold: true
+      });
+
+      const tabs = [
+        { id: 'jokers',    label: '小丑 ' + (prog ? prog.counts.jokers.found + '/' + prog.counts.jokers.total : '') },
+        { id: 'tarots',    label: '塔罗 ' + (prog ? prog.counts.tarots.found + '/' + prog.counts.tarots.total : '') },
+        { id: 'spectrals', label: '幻灵 ' + (prog ? prog.counts.spectrals.found + '/' + prog.counts.spectrals.total : '') },
+        { id: 'vouchers',  label: '优惠券 ' + (prog ? prog.counts.vouchers.found + '/' + prog.counts.vouchers.total : '') },
+        { id: 'bosses',    label: 'Boss ' + (prog ? prog.counts.bosses.found + '/' + prog.counts.bosses.total : '') },
+        { id: 'stats',     label: '生涯勋章' }
+      ];
+
+      const tabW = 124;
+      const tabGap = 8;
+      const tabRowW = tabs.length * tabW + (tabs.length - 1) * tabGap;
+      const tabStartX = Math.round(cx - tabRowW / 2);
+      for (let i = 0; i < tabs.length; i++) {
+        const tb = tabs[i];
+        const active = game.collectionTab === tb.id;
+        button(tabStartX + i * (tabW + tabGap), CM.y + 42, tabW, 28, tb.label, {
+          bg: active ? '#6d28d9' : '#243044',
+          hoverBg: active ? '#7c3aed' : '#364763',
+          border: active ? P.gold : '#334155',
+          size: 11,
+          inModal: true,
+          onClick: () => game.api.setCollectionTab(tb.id)
+        }, game);
+      }
+
+      if (game.collectionTab === 'stats') {
+        const st = prof.stats || {};
+        const winRate = st.runsPlayed > 0 ? Math.round(((st.runsWon || 0) / st.runsPlayed) * 100) + '%' : '0%';
+        const fav = PJ.PROFILE ? PJ.PROFILE.getMostPlayedHand(prof) : { name: '暂无', count: 0 };
+
+        drawPanel(CM.x + 24, CM.y + 84, CM.w - 48, 126, { bg: '#0f1624', border: '#334155', shadow: false });
+        const statCards = [
+          ['总局数 / 胜场', (st.runsPlayed || 0) + ' 局 / ' + (st.runsWon || 0) + ' 胜 (' + winRate + ')'],
+          ['历史最高单手分', formatNum(st.bestHand || 0)],
+          ['最高到达底注', 'Ante ' + (st.highestAnte || 0)],
+          ['累计出牌手数', (st.totalHandsPlayed || 0) + ' 手'],
+          ['最常用牌型', fav.name + (fav.count > 0 ? ' (' + fav.count + '次)' : '')],
+          ['图鉴总解锁度', prog ? prog.foundAll + ' / ' + prog.totalAll + ' (' + prog.pct + '%)' : '--']
+        ];
+        for (let i = 0; i < statCards.length; i++) {
+          const col = i % 3;
+          const row = Math.floor(i / 3);
+          const bx = CM.x + 38 + col * 252;
+          const by = CM.y + 98 + row * 52;
+          text(statCards[i][0], bx, by, { size: 11, color: P.textMuted });
+          text(statCards[i][1], bx, by + 18, { size: 15, color: i === 1 ? P.green : P.gold, bold: true });
+        }
+
+        text('8 套起始牌组 · 最高通关筹码勋章', CM.x + 24, CM.y + 224, { size: 13, color: '#7dd3fc', bold: true });
+        const decks = D.DECKS || [];
+        const dW = 88;
+        const dH = 104;
+        const dGap = 9;
+        const dRowW = decks.length * dW + Math.max(0, decks.length - 1) * dGap;
+        const dStartX = Math.round(cx - dRowW / 2);
+        for (let i = 0; i < decks.length; i++) {
+          const d = decks[i];
+          const dx = dStartX + i * (dW + dGap);
+          const dy = CM.y + 248;
+          const winTier = prof.deckWins && prof.deckWins[d.id] !== undefined ? prof.deckWins[d.id] : -1;
+          PJ.ART.drawDeckCard(ctx, d.id, dx, dy, dW, dH - 18, { winStakeTier: winTier, fontStack: FONT_STACK });
+          const stObj = winTier >= 0 && D.STAKES[winTier] ? D.STAKES[winTier] : null;
+          const stLabelCol = stObj ? (stObj.id === 'black' ? stObj.border : stObj.color) : '#64748b';
+          text(stObj ? stObj.short + '通关' : '未通关', dx + dW / 2, dy + dH - 12, {
+            size: 10,
+            color: stLabelCol,
+            align: 'center',
+            bold: !!stObj
+          });
+          addHit(dx, dy, dW, dH, () => {}, true, {
+            title: d.name,
+            lines: [d.desc, stObj ? '最高通关难度: ' + stObj.name : '尚未通关 (非种子局通关即可点亮勋章)']
+          });
+        }
+      } else {
+        const listMap = {
+          jokers: D.JOKERS || [],
+          tarots: D.TAROTS || [],
+          spectrals: D.SPECTRALS || [],
+          vouchers: D.VOUCHERS || [],
+          bosses: D.BOSSES || []
+        };
+        const items = listMap[game.collectionTab] || [];
+        const discSet = new Set((prof.discovered && prof.discovered[game.collectionTab]) || []);
+        const perPage = 15; // 5 cols x 3 rows
+        const maxPage = Math.max(0, Math.ceil(items.length / perPage) - 1);
+        const page = Math.min(game.collectionPage || 0, maxPage);
+        const slice = items.slice(page * perPage, page * perPage + perPage);
+
+        const cellW = 148;
+        const cellH = 104;
+        const gapX = 10;
+        const gapY = 10;
+        const gridW = 5 * cellW + 4 * gapX;
+        const startX = Math.round(cx - gridW / 2);
+        const startY = CM.y + 82;
+
+        for (let i = 0; i < slice.length; i++) {
+          const item = slice[i];
+          const col = i % 5;
+          const row = Math.floor(i / 5);
+          const x = startX + col * (cellW + gapX);
+          const y = startY + row * (cellH + gapY);
+          const found = discSet.has(item.id);
+          const hov = isHoveredRect(x, y, cellW, cellH);
+
+          drawPanel(x, y, cellW, cellH, {
+            bg: found ? (hov ? '#253147' : '#1b2436') : '#0f1420',
+            border: found ? (hov ? P.gold : '#475569') : '#242e40',
+            shadow: false
+          });
+
+          if (!found) {
+            text('?', x + cellW / 2, y + 36, { size: 28, color: '#334155', align: 'center', baseline: 'middle', bold: true, shadow: false });
+            text('尚未发现', x + cellW / 2, y + 76, { size: 11, color: '#475569', align: 'center', baseline: 'middle', shadow: false });
+            addHit(x, y, cellW, cellH, () => {}, true, { title: '未发现词条', lines: ['在对局、商店或卡包中遇见即可点亮'] });
+            continue;
+          }
+
+          // Render mini pixel preview on left + name/snippet on right
+          const iconX = x + 8;
+          const iconY = y + 12;
+          if (game.collectionTab === 'jokers') {
+            PJ.ART.drawJokerCard(ctx, item.id, iconX, iconY, 56, 78, { time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
+          } else if (game.collectionTab === 'tarots') {
+            PJ.ART.drawTarotCard(ctx, item.id, iconX, iconY + 4, 52, 68, { fontStack: FONT_STACK });
+          } else if (game.collectionTab === 'spectrals') {
+            PJ.ART.drawSpectralCard(ctx, item.id, iconX, iconY + 4, 52, 68, { fontStack: FONT_STACK });
+          } else if (game.collectionTab === 'vouchers') {
+            PJ.ART.drawVoucherCard(ctx, item.id, iconX, iconY + 8, 56, 58, { fontStack: FONT_STACK });
+          } else if (game.collectionTab === 'bosses') {
+            PJ.ART.drawBlindToken(ctx, item.id, iconX + 6, iconY + 14, 3);
+          }
+
+          const tx = x + 70;
+          const tw = cellW - 76;
+          text(item.name, tx, y + 12, { size: fitFontSize(item.name, tw, 12, 10, true), color: P.gold, bold: true });
+          const dLines = wrapText(item.desc, tw, 10, false);
+          for (let li = 0; li < Math.min(4, dLines.length); li++) {
+            text(dLines[li], tx, y + 30 + li * 14, { size: 10, color: P.textSub });
+          }
+          addHit(x, y, cellW, cellH, () => {}, true, { title: item.name, lines: [item.desc] });
+        }
+
+        // Pagination controls
+        if (maxPage > 0) {
+          button(cx - 170, CM.y + CM.h - 46, 84, 30, '◀ 上一页', {
+            bg: '#2c374b',
+            hoverBg: '#3e4e68',
+            enabled: page > 0,
+            size: 11,
+            inModal: true,
+            onClick: () => game.api.setCollectionPage(page - 1)
+          }, game);
+          text((page + 1) + ' / ' + (maxPage + 1), cx - 42, CM.y + CM.h - 31, { size: 12, color: P.textSub, align: 'center', baseline: 'middle', bold: true });
+          button(cx, CM.y + CM.h - 46, 84, 30, '下一页 ▶', {
+            bg: '#2c374b',
+            hoverBg: '#3e4e68',
+            enabled: page < maxPage,
+            size: 11,
+            inModal: true,
+            onClick: () => game.api.setCollectionPage(page + 1)
+          }, game);
+        }
+      }
+
+      button(CM.x + CM.w - 128, CM.y + CM.h - 46, 104, 30, '关闭', {
+        bg: '#b91c1c',
+        hoverBg: '#dc2626',
+        size: 13,
+        inModal: true,
+        onClick: () => game.api.toggleCollection(false)
+      }, game);
     }
 
     function drawHandTableModal(game) {
@@ -2413,6 +2989,9 @@
           selected: true,
           hovered: true,
           edition: jk.edition,
+          stickers: jk.stickers,
+          perishRounds: jk.perishRounds,
+          debuffed: !!(jk.debuffed || jk.bossDisabled),
           liveBadge: live,
           liveBadgeColor: liveCol,
           liveBadgeBg: liveBg,
@@ -2613,6 +3192,8 @@
       if (game.showDeckOverlay) drawDeckOverlay(game);
       if (game.showHandTable) drawHandTableModal(game);
       if (game.showMenu) drawPauseMenuModal(game);
+      if (game.showRunSetup) drawRunSetupModal(game);
+      if (game.showCollection) drawCollectionModal(game);
 
       drawTooltip();
 
@@ -2630,5 +3211,5 @@
     return { W, H, ui, render };
   }
 
-  PJ.RENDER = { createRenderer };
+  PJ.RENDER = { createRenderer, formatNum };
 })();

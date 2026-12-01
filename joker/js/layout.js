@@ -26,7 +26,9 @@
   const CASHOUT_PANEL = { x: 332, y: 164, w: 520, h: 332 };
   const END_PANEL = { x: 312, y: 162, w: 560, h: 310 };
   const HAND_TABLE_MODAL = { x: 160, y: 36, w: 640, h: 468 };
-  const PAUSE_MODAL = { x: 270, y: 36, w: 420, h: 468 };
+  const PAUSE_MODAL = { x: 260, y: 24, w: 440, h: 492 };
+  const RUN_SETUP_MODAL = { x: 100, y: 34, w: 760, h: 472 };
+  const COLLECTION_MODAL = { x: 70, y: 28, w: 820, h: 484 };
 
   const PALETTE = {
     bgDeep: '#090d14',
@@ -109,10 +111,17 @@
   function consumableSlotPos(index, maxSlots) {
     const n = Math.max(2, maxSlots || 2);
     const y = CONSUMABLE_BAR.y + 19;
-    const step = n <= 2 ? 74 : 62;
-    const totalW = CONS_W + step * (n - 1);
-    const startX = CONSUMABLE_BAR.x + Math.round((CONSUMABLE_BAR.w - totalW) / 2);
-    const x = startX + index * step;
+    let x;
+    if (n <= 3) {
+      const step = n <= 2 ? 74 : 62;
+      const totalW = CONS_W + step * (n - 1);
+      const startX = CONSUMABLE_BAR.x + Math.round((CONSUMABLE_BAR.w - totalW) / 2);
+      x = startX + index * step;
+    } else {
+      const innerW = CONSUMABLE_BAR.w - 16;
+      const step = (innerW - CONS_W) / (n - 1);
+      x = Math.round(CONSUMABLE_BAR.x + 8 + index * step);
+    }
     return {
       x,
       y,
@@ -347,6 +356,8 @@
     END_PANEL,
     HAND_TABLE_MODAL,
     PAUSE_MODAL,
+    RUN_SETUP_MODAL,
+    COLLECTION_MODAL,
     jokerSlotPos,
     jokerActionBarRect,
     consumableSlotPos,

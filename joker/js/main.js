@@ -3,10 +3,72 @@
 
   const canvas = document.getElementById('screen');
   const safeProbe = document.getElementById('safe-probe');
+  const seedDialog = document.getElementById('seed-dialog');
+  const seedInput = document.getElementById('seed-input');
   const screenCtx = canvas.getContext('2d');
   const game = PJ.GAME.createGame();
   const renderer = PJ.RENDER.createRenderer();
   const L = PJ.LAYOUT;
+
+  let seedConfirmCallback = null;
+  if (seedDialog && seedInput) {
+    seedDialog.addEventListener('close', () => {
+      const action = seedDialog.returnValue;
+      seedDialog.returnValue = '';
+      if (action === 'confirm' && typeof seedConfirmCallback === 'function') {
+        const cleaned = PJ.RNG ? PJ.RNG.normalizeSeed(seedInput.value) : seedInput.value.trim().toUpperCase().slice(0, 8);
+        seedConfirmCallback(cleaned);
+      } else if (action === 'clear' && typeof seedConfirmCallback === 'function') {
+        seedConfirmCallback('');
+      }
+      seedConfirmCallback = null;
+    });
+
+    // Safari fallback for closedby="any" light-dismiss
+    if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+      const isOutside = (ev) => {
+        const r = seedDialog.getBoundingClientRect();
+        return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+      };
+      let pressedOut = false;
+      seedDialog.addEventListener('pointerdown', (ev) => { pressedOut = isOutside(ev); });
+      seedDialog.addEventListener('pointerup', (ev) => { if (pressedOut && isOutside(ev)) seedDialog.close('cancel'); });
+    }
+  }
+
+  PJ.UI = {
+    openSeedDialog(currentSeed, onConfirm) {
+      if (!seedDialog || !seedInput || typeof seedDialog.showModal !== 'function') return;
+      seedConfirmCallback = onConfirm;
+      seedInput.value = currentSeed ? (PJ.RNG ? PJ.RNG.formatSeed(currentSeed) : currentSeed) : '';
+      seedDialog.returnValue = '';
+      seedDialog.showModal();
+      seedInput.select();
+    },
+    copySeed(seed, onCopied) {
+      const text = PJ.RNG ? PJ.RNG.formatSeed(seed) : String(seed || '');
+      if (!text) return;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(() => {
+          if (typeof onCopied === 'function') onCopied(text);
+        }).catch(() => {
+          if (typeof onCopied === 'function') onCopied(text);
+        });
+      } else {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch (e) {}
+        if (typeof onCopied === 'function') onCopied(text);
+      }
+    }
+  };
 
   let layoutInfo = { scale: 1, ox: 0, oy: 0 };
   let safeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -239,7 +301,7 @@
         return;
       }
       const h = pending.hit;
-      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay;
+      const modalOpen = game.showMenu || game.showHandTable || game.showDeckOverlay || game.showRunSetup || game.showCollection;
       if (h && h.enabled && h.dragKind && !modalOpen && game.phase !== 'busy') {
         const count =
           h.dragKind === 'joker'
@@ -342,6 +404,7 @@
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('keydown', (e) => {
+    if (seedDialog && seedDialog.open) return;
     PJ.AUDIO.unlock();
     const key = e.key.toLowerCase();
 
@@ -367,7 +430,7 @@
       game.api.pulseKey('audio');
       return;
     }
-    if (game.showMenu || game.showHandTable || game.showDeckOverlay) {
+    if (game.showMenu || game.showHandTable || game.showDeckOverlay || game.showRunSetup || game.showCollection) {
       return;
     }
     if (e.code === 'Space') {
@@ -378,7 +441,7 @@
     if (key === 'enter') {
       if (game.state === 'title') {
         if (game.api.hasSavedRun()) game.api.resumeSavedRun();
-        else game.api.startNewRun();
+        else game.api.openRunSetup(true);
       } else if (game.state === 'play') {
         game.api.playSelected();
       } else if (game.state === 'cashout') {

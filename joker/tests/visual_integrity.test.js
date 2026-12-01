@@ -1,14 +1,19 @@
 const assert = require('assert');
 require('../js/data.js');
 require('../js/building_data.js');
+require('../js/rng.js');
+require('../js/meta_data.js');
+require('../js/profile.js');
 require('../js/poker.js');
 require('../js/audio.js');
 require('../js/layout.js');
 require('../js/art.js');
 require('../js/art_building.js');
+require('../js/art_meta.js');
 require('../js/fx_data.js');
 require('../js/fx.js');
 require('../js/vfx.js');
+require('../js/save.js');
 require('../js/game.js');
 
 const PJ = globalThis.PJ;
@@ -47,9 +52,9 @@ function validateBitmap(name, rows, expectedW, expectedH, paletteKeys) {
   }
 }
 
-test('全部 56 张小丑牌拥有唯一 16x16 像素矩阵且调色板无缺失', () => {
+test('全部 62 张小丑牌拥有唯一 16x16 像素矩阵且调色板无缺失', () => {
   const seen = new Set();
-  assert.strictEqual(D.JOKERS.length, 56);
+  assert.strictEqual(D.JOKERS.length, 62);
   D.JOKERS.forEach((j) => {
     const art = A.JOKER_ART[j.id];
     assert.ok(art, `Missing JOKER_ART for ${j.id}`);
@@ -73,7 +78,11 @@ test('全部 12 颗星球牌 (含 3 隐藏星球) 拥有唯一 16x16 像素矩�
   });
 });
 
-test('全部 18 塔罗 + 10 幻灵 + 10 优惠券 (14x14) 与 5 卡包 (16x16) / 10 标签 (12x12) 像素矩阵唯一对齐', () => {
+test('全部 18 塔罗 + 11 幻灵 + 20 优惠券 + 8 牌组徽章 (14x14) 与 5 卡包 (16x16) / 10 标签 (12x12) 像素矩阵唯一对齐', () => {
+  assert.strictEqual(D.TAROTS.length, 18);
+  assert.strictEqual(D.SPECTRALS.length, 11);
+  assert.strictEqual(D.VOUCHERS.length, 20);
+  assert.strictEqual(D.DECKS.length, 8);
   const checkSet = (label, list, map, w, h) => {
     const seen = new Set();
     list.forEach((item) => {
@@ -88,11 +97,13 @@ test('全部 18 塔罗 + 10 幻灵 + 10 优惠券 (14x14) 与 5 卡包 (16x16) /
   checkSet('tarot', D.TAROTS, A.TAROT_ART, 14, 14);
   checkSet('spectral', D.SPECTRALS, A.SPECTRAL_ART, 14, 14);
   checkSet('voucher', D.VOUCHERS, A.VOUCHER_ART, 14, 14);
+  checkSet('deck', D.DECKS, A.DECK_ART, 14, 14);
   checkSet('pack', D.PACKS, A.PACK_ART, 16, 16);
   checkSet('tag', D.SKIP_TAGS, A.TAG_ART, 12, 12);
 });
 
-test('大小盲注与全部 10 个 Boss 拥有唯一 14x14 像素徽章，花色与皇家肖像对齐', () => {
+test('大小盲注与全部 16 个 Boss 拥有唯一 14x14 像素徽章，花色与皇家肖像对齐', () => {
+  assert.strictEqual(D.BOSSES.length, 16);
   const keys = ['small', 'big'].concat(D.BOSSES.map((b) => b.id));
   const seen = new Set();
   keys.forEach((k) => {
@@ -111,11 +122,14 @@ test('大小盲注与全部 10 个 Boss 拥有唯一 14x14 像素徽章，花色
   ['J', 'Q', 'K'].forEach((r) => validateBitmap(`royal:${r}`, A.ROYAL_PORTRAITS[r], 16, 20, royalKeys));
 });
 
-test('960x540 扩容布局: 消耗品栏、负片多槽小丑、双层商店、开包界面均无越界无重叠', () => {
+test('960x540 扩容布局: 消耗品栏(含佩尔科负片溢出)、负片多槽小丑、4格双层商店、开包与新弹窗均无越界无重叠', () => {
   assertInCanvas(L.SIDEBAR, 'SIDEBAR');
   assertInCanvas(L.JOKER_BAR, 'JOKER_BAR');
   assertInCanvas(L.CONSUMABLE_BAR, 'CONSUMABLE_BAR');
   assertInCanvas(L.SHOP_PANEL, 'SHOP_PANEL');
+  assertInCanvas(L.PAUSE_MODAL, 'PAUSE_MODAL');
+  assertInCanvas(L.RUN_SETUP_MODAL, 'RUN_SETUP_MODAL');
+  assertInCanvas(L.COLLECTION_MODAL, 'COLLECTION_MODAL');
   assert.ok(!rectsOverlap(L.JOKER_BAR, L.CONSUMABLE_BAR), 'JOKER_BAR overlaps CONSUMABLE_BAR');
   assert.ok(!rectsOverlap(L.TOP_CONTROLS.speed, L.CONSUMABLE_BAR), 'TOP_CONTROLS overlaps CONSUMABLE_BAR');
 
@@ -127,18 +141,18 @@ test('960x540 扩容布局: 消耗品栏、负片多槽小丑、双层商店、�
     }
   });
 
-  // Consumable slots (2 and 3 via Crystal Ball) strictly inside CONSUMABLE_BAR with no overlap
-  [2, 3].forEach((maxC) => {
+  // Consumable slots (2 and 3 no-overlap; 4-5 compressed via Perkeo negative overflow) strictly inside CONSUMABLE_BAR
+  [2, 3, 4, 5].forEach((maxC) => {
     for (let i = 0; i < maxC; i++) {
       const c = L.consumableSlotPos(i, maxC);
       assert.ok(c.x >= L.CONSUMABLE_BAR.x && c.x + c.w <= L.CONSUMABLE_BAR.x + L.CONSUMABLE_BAR.w, `cons(${i}/${maxC}) outside bar`);
-      if (i > 0) assert.ok(!rectsOverlap(L.consumableSlotPos(i - 1, maxC), c), `cons slots overlap`);
+      if (maxC <= 3 && i > 0) assert.ok(!rectsOverlap(L.consumableSlotPos(i - 1, maxC), c), `cons slots overlap`);
       assertInCanvas(L.consumableActionBarRect(i, maxC), `consActionBar(${i})`);
     }
   });
 
-  // 2-Row Shop (2-slot and 3-slot Overstock + bottom controls + voucher + 2 packs)
-  [2, 3].forEach((n) => {
+  // 2-Row Shop (2-slot, 3-slot Overstock, 4-slot Overstock Plus + bottom controls + voucher + 2 packs)
+  [2, 3, 4].forEach((n) => {
     const tops = [];
     for (let i = 0; i < n; i++) {
       const r = L.shopItemRect(i, n);

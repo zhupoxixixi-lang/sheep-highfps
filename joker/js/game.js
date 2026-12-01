@@ -75,14 +75,28 @@
       phase: 'select', // select | busy
       speed: loadSpeed(),
       settings: loadSettings(),
+      deckId: 'red',
+      stakeId: 'white',
+      seed: 'PIXELJKR',
+      seeded: false,
+      rng: PJ.RNG ? PJ.RNG.createRng('PIXELJKR') : { next: Math.random, shuffle, pick: pickOne, getState: () => 1, setState: () => {} },
+      runConfig: { deckId: 'red', stakeId: 'white', customSeed: '' },
+      showRunSetup: false,
+      showCollection: false,
+      collectionTab: 'jokers', // jokers | tarots | spectrals | vouchers | bosses | stats
+      collectionPage: 0,
+      bossDisabledJokerIdx: -1,
+      runEndedRecorded: false,
+      lastBuildTitle: null,
+      lastRunMedal: null,
       endless: false,
       ante: 1,
       blindIdx: 0, // 0: small, 1: big, 2: boss
       anteBossId: 'heart_wall',
       anteVoucherId: null,
       money: 4,
-      jokers: [], // [{ id, edition, state, sellBonus, shake, scale, vScale, rot, flash, x, tx }]
-      consumables: [], // [{ uid, kind: 'tarot'|'planet'|'spectral', id }]
+      jokers: [], // [{ id, edition, state, sellBonus, stickers, perishRounds, debuffed, bossDisabled, ... }]
+      consumables: [], // [{ uid, kind: 'tarot'|'planet'|'spectral', id, negative }]
       vouchers: new Set(),
       activeTags: [], // queued skip tag ids
       blindTags: [null, null], // skip tags for small & big blind of current ante
@@ -121,7 +135,7 @@
       showDeckOverlay: false,
       deckOverlayMode: 'remaining', // remaining | full
       sortMode: 'rank',
-      shopItems: [], // top shelf: [{ kind: 'joker'|'tarot'|'planet', id, edition, cost, free, sold }]
+      shopItems: [], // top shelf: [{ kind: 'joker'|'tarot'|'planet'|'spectral', id, edition, stickers, cost, free, sold }]
       shopVoucher: null, // { id, cost, sold }
       shopPacks: [], // [{ id, cost, sold }]
       // Legacy aliases kept synced for compatibility
@@ -146,6 +160,37 @@
       realTime: 0
     };
 
+    function rand() {
+      return game.rng ? game.rng.next() : Math.random();
+    }
+
+    function rngShuffle(arr) {
+      return game.rng && typeof game.rng.shuffle === 'function' ? game.rng.shuffle(arr) : shuffle(arr);
+    }
+
+    function rngPick(arr) {
+      return game.rng && typeof game.rng.pick === 'function' ? game.rng.pick(arr) : pickOne(arr);
+    }
+
+    function discover(kind, id) {
+      if (PJ.PROFILE && id) PJ.PROFILE.recordDiscovery(kind, id, game._profileStorage || game._storage);
+    }
+
+    function getStakeDef() {
+      return (D.STAKE_MAP && D.STAKE_MAP[game.stakeId]) || {
+        id: 'white', tier: 0, name: '白注 · 标准', targetMult: 1,
+        noSmallReward: false, allowEternal: false, allowPerishable: false, allowRental: false, discardDelta: 0
+      };
+    }
+
+    function hasActiveChicot() {
+      return game.jokers.some((j) => j.id === 'chicot' && !j.debuffed && !j.bossDisabled);
+    }
+
+    function rawBoss() {
+      return game.blindIdx === 2 ? D.BOSS_MAP[game.anteBossId] : null;
+    }
+
     function isReduced() {
       return !!(game.settings && game.settings.reducedMotion);
     }
@@ -155,43 +200,77 @@
       for (let i = 0; i < game.jokers.length; i++) {
         if (game.jokers[i].edition === 'negative') neg++;
       }
-      return 5 + neg;
+      return 5 + (game.deckId === 'black' ? 1 : 0) + neg;
     }
 
     function getMaxConsumables() {
-      return 2 + (game.vouchers.has('crystal_ball') ? 1 : 0);
+      let neg = 0;
+      for (let i = 0; i < game.consumables.length; i++) {
+        if (game.consumables[i].negative) neg++;
+      }
+      return 2 + (game.vouchers.has('crystal_ball') ? 1 : 0) + neg;
     }
 
     function getBaseHands() {
-      return 4 + (game.vouchers.has('grabber') ? 1 : 0);
+      return Math.max(
+        1,
+        4 +
+          (game.deckId === 'blue' ? 1 : 0) +
+          (game.deckId === 'black' ? -1 : 0) +
+          (game.vouchers.has('grabber') ? 1 : 0) +
+          (game.vouchers.has('nacho_tong') ? 1 : 0)
+      );
     }
 
     function getBaseDiscards() {
-      return 3 + (game.vouchers.has('wasteful') ? 1 : 0);
+      return Math.max(
+        0,
+        3 +
+          (game.deckId === 'red' ? 1 : 0) +
+          (getStakeDef().discardDelta || 0) +
+          (game.vouchers.has('wasteful') ? 1 : 0) +
+          (game.vouchers.has('recyclomancy') ? 1 : 0)
+      );
     }
 
     function getBaseHandLimit() {
-      return Math.max(3, 8 + (game.vouchers.has('paint_brush') ? 1 : 0) - game.handSizePenalty);
+      return Math.max(
+        3,
+        8 +
+          (game.vouchers.has('paint_brush') ? 1 : 0) +
+          (game.vouchers.has('palette') ? 1 : 0) -
+          game.handSizePenalty
+      );
     }
 
     function getMaxInterest() {
-      return game.vouchers.has('seed_money') ? 10 : 5;
+      return game.vouchers.has('money_tree') ? 20 : game.vouchers.has('seed_money') ? 10 : 5;
     }
 
     function getBaseRerollCost() {
-      return Math.max(1, 5 - (game.vouchers.has('reroll_surplus') ? 2 : 0));
+      return Math.max(
+        1,
+        5 -
+          (game.vouchers.has('reroll_surplus') ? 2 : 0) -
+          (game.vouchers.has('reroll_glut') ? 2 : 0)
+      );
     }
 
     function getShopSlotCount() {
-      return game.vouchers.has('overstock') ? 3 : 2;
+      return 2 + (game.vouchers.has('overstock') ? 1 : 0) + (game.vouchers.has('overstock_plus') ? 1 : 0);
     }
 
     function discountPrice(cost) {
       if (cost <= 0) return 0;
-      return game.vouchers.has('clearance') ? Math.max(1, Math.floor(cost * 0.75)) : cost;
+      if (game.vouchers.has('liquidation')) return Math.max(1, Math.floor(cost * 0.5));
+      if (game.vouchers.has('clearance')) return Math.max(1, Math.floor(cost * 0.75));
+      return cost;
     }
 
     function getJokerSellValue(jk) {
+      if (jk.stickers && jk.stickers.includes('rental')) {
+        return 1 + (jk.sellBonus || 0);
+      }
       const def = D.JOKER_MAP[jk.id];
       const edExtra = jk.edition && D.EDITIONS && D.EDITIONS[jk.edition] ? D.EDITIONS[jk.edition].extraCost : 0;
       const base = Math.max(1, Math.floor(((def ? def.cost : 2) + edExtra) / 2));
@@ -206,13 +285,33 @@
       return null;
     }
 
-    function makeJokerInstance(id, edition, x) {
+    function rollJokerStickers() {
+      const st = getStakeDef();
+      const list = [];
+      if (st.allowEternal && rand() < 0.30) {
+        list.push('eternal');
+      } else if (st.allowPerishable && rand() < 0.25) {
+        list.push('perishable');
+      }
+      if (st.allowRental && rand() < 0.25) {
+        list.push('rental');
+      }
+      return list;
+    }
+
+    function makeJokerInstance(id, edition, x, stickers) {
       const def = D.JOKER_MAP[id];
+      const stList = Array.isArray(stickers) ? stickers.slice() : [];
+      discover('jokers', id);
       return {
         id,
         edition: edition || null,
         state: def && def.initState ? def.initState() : {},
         sellBonus: 0,
+        stickers: stList,
+        perishRounds: stList.includes('perishable') ? 5 : 0,
+        debuffed: false,
+        bossDisabled: false,
         shake: 0.2,
         scale: 1.2,
         vScale: 0,
@@ -221,6 +320,22 @@
         x: x !== undefined ? x : 264,
         tx: x !== undefined ? x : 264
       };
+    }
+
+    function clearBossDisabled() {
+      game.bossDisabledJokerIdx = -1;
+      for (let i = 0; i < game.jokers.length; i++) {
+        game.jokers[i].bossDisabled = false;
+      }
+    }
+
+    function applyCrimsonHeart() {
+      clearBossDisabled();
+      const boss = activeBoss();
+      if (!boss || !boss.disableRandomJoker || game.jokers.length === 0) return;
+      const idx = Math.floor(rand() * game.jokers.length);
+      game.jokers[idx].bossDisabled = true;
+      game.bossDisabledJokerIdx = idx;
     }
 
     function persistRun() {
@@ -280,6 +395,13 @@
         }
         if (next === 'gameover' || next === 'victory') {
           clearSavedRun();
+          if (PJ.PROFILE) {
+            game.lastBuildTitle = PJ.PROFILE.computeBuildTitle(game);
+            if (!game.runEndedRecorded) {
+              game.runEndedRecorded = true;
+              game.lastRunMedal = PJ.PROFILE.recordRunEnd(game, next === 'victory', game._profileStorage || game._storage);
+            }
+          }
         }
         if (game.vfx && PJ.VFX) {
           PJ.VFX.triggerTransition(game.vfx);
@@ -312,47 +434,62 @@
       });
     }
 
-    function pickBoss(prevId) {
-      const pool = D.BOSSES.filter((b) => b.id !== prevId);
-      return pickOne(pool).id;
+    function pickBoss(prevId, ante) {
+      const isFinisher = ante && ante % 8 === 0;
+      let pool = D.BOSSES.filter((b) => (isFinisher ? !!b.finisher : !b.finisher) && b.id !== prevId);
+      if (pool.length === 0) pool = D.BOSSES.filter((b) => b.id !== prevId);
+      return rngPick(pool).id;
     }
 
     function rollAnteVoucher() {
       if (!D.VOUCHERS) return null;
-      const pool = D.VOUCHERS.filter((v) => !game.vouchers.has(v.id));
-      const picked = pickOne(pool);
+      const pool = D.VOUCHERS.filter((v) => !game.vouchers.has(v.id) && (!v.requires || game.vouchers.has(v.requires)));
+      const picked = rngPick(pool);
       return picked ? picked.id : null;
     }
 
     function rollAnteSkipTags() {
       if (!D.SKIP_TAGS) return [null, null];
       const pool = D.SKIP_TAGS.slice();
-      shuffle(pool);
+      rngShuffle(pool);
       return [pool[0].id, pool[1].id];
     }
 
     function getBlindInfo(idx) {
-      const base = D.getAnteBase(game.ante);
+      const stake = getStakeDef();
+      const deckMult = game.deckId === 'plasma' ? 2 : 1;
+      const base = D.getAnteBase(game.ante, (stake.targetMult || 1) * deckMult);
       const boss = D.BOSS_MAP[game.anteBossId];
       if (idx === 0) {
-        return { idx: 0, kind: 'small', name: '小盲注', target: base, reward: 3, boss: null, skipTag: game.blindTags[0] };
+        return {
+          idx: 0,
+          kind: 'small',
+          name: '小盲注',
+          target: base,
+          reward: stake.noSmallReward ? 0 : 3,
+          boss: null,
+          skipTag: game.blindTags[0]
+        };
       }
       if (idx === 1) {
         return { idx: 1, kind: 'big', name: '大盲注', target: Math.round(base * 1.5), reward: 4, boss: null, skipTag: game.blindTags[1] };
       }
+      const effMult = hasActiveChicot() && boss && boss.mult > 2 ? 2 : boss ? boss.mult : 2;
       return {
         idx: 2,
         kind: boss.id,
         name: 'Boss: ' + boss.name,
-        target: Math.round(base * boss.mult),
+        target: Math.round(base * effMult),
         reward: 5,
         boss,
+        chicotSealed: hasActiveChicot(),
         skipTag: null
       };
     }
 
     function activeBoss() {
-      return game.blindIdx === 2 ? D.BOSS_MAP[game.anteBossId] : null;
+      if (game.blindIdx !== 2 || hasActiveChicot()) return null;
+      return D.BOSS_MAP[game.anteBossId];
     }
 
     function syncJokerPositions(immediate) {
@@ -368,7 +505,7 @@
 
     function syncUpcomingBlindPreview() {
       const nextInfo = getBlindInfo(game.blindIdx);
-      const nextBoss = nextInfo.boss;
+      const nextBoss = hasActiveChicot() ? null : nextInfo.boss;
       game.targetScore = nextInfo.target;
       game.roundScore = 0;
       game.displayRoundScore = 0;
@@ -381,15 +518,18 @@
       game.discardsLeft = nextBoss && nextBoss.discards !== undefined ? nextBoss.discards : getBaseDiscards();
     }
 
-    // Persistent Master Deck helpers
-    function createStandardMasterDeck() {
+    // Persistent Master Deck helpers (respects Checkered & Abandoned decks)
+    function createStandardMasterDeck(deckId) {
       const arr = [];
-      for (let s = 0; s < D.SUITS.length; s++) {
+      const did = deckId || game.deckId || 'red';
+      const suits = did === 'checkered' ? ['S', 'S', 'H', 'H'] : D.SUITS;
+      for (let s = 0; s < suits.length; s++) {
         for (let r = 2; r <= 14; r++) {
+          if (did === 'abandoned' && r >= 11 && r <= 13) continue;
           arr.push({
             masterId: game.masterSeq++,
             rank: r,
-            suit: D.SUITS[s],
+            suit: suits[s],
             enhancement: null,
             edition: null,
             seal: null,
@@ -438,9 +578,33 @@
       mc.extraChips = card.extraChips || 0;
     }
 
+    function notifyCanioFaceDestroyed() {
+      for (let i = 0; i < game.jokers.length; i++) {
+        const jk = game.jokers[i];
+        if (jk.id === 'canio' && !jk.debuffed && !jk.bossDisabled) {
+          if (!jk.state) jk.state = { xmult: 1 };
+          jk.state.xmult = Math.round(((jk.state.xmult || 1) + 1) * 100) / 100;
+          jk.scale = 1.24;
+          jk.flash = 0.8;
+          const slot = L ? L.jokerSlotPos(i, Math.max(5, game.jokers.length)) : { cx: 300, cy: 76, y: 26, h: 100 };
+          spawnPopup(slot.cx, slot.y + slot.h + 4, '卡尼奥 ×' + jk.state.xmult, '#ffffff', {
+            bg: '#581c87',
+            border: '#e879f9',
+            vy: 18
+          });
+        }
+      }
+    }
+
     function removeMasterCard(masterId) {
       const idx = game.masterDeck.findIndex((m) => m.masterId === masterId);
-      if (idx >= 0) game.masterDeck.splice(idx, 1);
+      if (idx >= 0) {
+        const removed = game.masterDeck[idx];
+        game.masterDeck.splice(idx, 1);
+        if (removed && removed.enhancement !== 'stone' && D.FACE_RANKS && D.FACE_RANKS.has(removed.rank)) {
+          notifyCanioFaceDestroyed();
+        }
+      }
       game.deck = game.deck.filter((c) => c.masterId !== masterId);
       game.hand = game.hand.filter((c) => c.masterId !== masterId);
       if (game.packState && game.packState.hand) {
@@ -520,15 +684,19 @@
       });
     }
 
-    function addConsumable(kind, id) {
-      if (game.consumables.length >= getMaxConsumables()) return false;
-      game.consumables.push({ uid: game.consSeq++, kind, id });
+    function addConsumable(kind, id, opts) {
+      const negative = !!(opts && opts.negative);
+      const cap = getMaxConsumables() + (negative ? 1 : 0);
+      if (game.consumables.length >= cap) return false;
+      game.consumables.push({ uid: game.consSeq++, kind, id, negative });
+      if (kind === 'tarot') discover('tarots', id);
+      else if (kind === 'spectral') discover('spectrals', id);
       return true;
     }
 
     function rollEdition(allowNegative) {
-      const mult = game.vouchers.has('hone') ? 2 : 1;
-      const r = Math.random();
+      const mult = game.vouchers.has('glow_up') ? 4 : game.vouchers.has('hone') ? 2 : 1;
+      const r = rand();
       if (allowNegative && r < 0.008 * mult) return 'negative';
       if (r < 0.022 * mult) return 'poly';
       if (r < 0.058 * mult) return 'holo';
@@ -537,7 +705,7 @@
     }
 
     function rollRandomCardEdition() {
-      const r = Math.random();
+      const r = rand();
       if (r < 0.5) return 'foil';
       if (r < 0.85) return 'holo';
       return 'poly';
@@ -559,27 +727,87 @@
         if (D.PLANET_MAP && D.PLANET_MAP[bestId]) return D.PLANET_MAP[bestId];
       }
       const pool = (D.ALL_PLANETS || D.PLANETS).filter((p) => !p.secret || game.unlockedSecretHands.has(p.handId));
-      return pickOne(pool);
+      return rngPick(pool);
     }
 
-    function startNewRun() {
+    function setRunConfig(partial) {
+      if (!partial || typeof partial !== 'object') return;
+      if (partial.deckId && (!D.DECK_MAP || D.DECK_MAP[partial.deckId])) {
+        game.runConfig.deckId = partial.deckId;
+      }
+      if (partial.stakeId && (!D.STAKE_MAP || D.STAKE_MAP[partial.stakeId])) {
+        game.runConfig.stakeId = partial.stakeId;
+      }
+      if (typeof partial.customSeed === 'string') {
+        game.runConfig.customSeed = PJ.RNG ? PJ.RNG.normalizeSeed(partial.customSeed) : partial.customSeed.trim().toUpperCase().slice(0, 8);
+      }
+    }
+
+    function openRunSetup(open) {
+      game.showCollection = false;
+      game.showRunSetup = open !== undefined ? !!open : !game.showRunSetup;
+      if (PJ.AUDIO) PJ.AUDIO.select(game.showRunSetup);
+    }
+
+    function toggleCollection(open) {
+      game.showRunSetup = false;
+      game.showCollection = open !== undefined ? !!open : !game.showCollection;
+      if (game.showCollection) game.collectionPage = 0;
+      if (PJ.AUDIO) PJ.AUDIO.select(game.showCollection);
+    }
+
+    function setCollectionTab(tab) {
+      game.collectionTab = tab;
+      game.collectionPage = 0;
+      if (PJ.AUDIO) PJ.AUDIO.select(true);
+    }
+
+    function setCollectionPage(page) {
+      game.collectionPage = Math.max(0, page);
+      if (PJ.AUDIO) PJ.AUDIO.select(true);
+    }
+
+    function startNewRun(opts) {
+      const o = opts || {};
+      const deckId = o.deckId || game.runConfig.deckId || 'red';
+      const stakeId = o.stakeId || game.runConfig.stakeId || 'white';
+      const rawSeed = o.seed !== undefined ? o.seed : game.runConfig.customSeed;
+      const normSeed = PJ.RNG ? PJ.RNG.normalizeSeed(rawSeed) : String(rawSeed || '').trim().toUpperCase().slice(0, 8);
+      const isSeeded = normSeed.length > 0;
+      const finalSeed = isSeeded ? normSeed : PJ.RNG ? PJ.RNG.randomSeedCode() : 'PIXELJKR';
+
+      game.deckId = D.DECK_MAP && D.DECK_MAP[deckId] ? deckId : 'red';
+      game.stakeId = D.STAKE_MAP && D.STAKE_MAP[stakeId] ? stakeId : 'white';
+      game.seed = finalSeed;
+      game.seeded = isSeeded;
+      game.rng = PJ.RNG ? PJ.RNG.createRng(finalSeed) : { next: Math.random, shuffle, pick: pickOne, getState: () => 1, setState: () => {} };
+      game.runConfig.deckId = game.deckId;
+      game.runConfig.stakeId = game.stakeId;
+
       game.endless = false;
+      game.runEndedRecorded = false;
+      game.lastBuildTitle = null;
+      game.lastRunMedal = null;
+      game.bossDisabledJokerIdx = -1;
       game.ante = 1;
       game.blindIdx = 0;
-      game.anteBossId = pickBoss(null);
       game.vouchers = new Set();
+      game.anteBossId = pickBoss(null, 1);
       game.anteVoucherId = rollAnteVoucher();
       game.blindTags = rollAnteSkipTags();
       game.skippedBlinds = [false, false];
       game.activeTags = [];
-      game.money = 4;
+      game.money = game.deckId === 'yellow' ? 14 : 4;
       game.jokers = [];
       game.consumables = [];
+      if (game.deckId === 'ghost') {
+        addConsumable('spectral', 'aura');
+      }
       game.unlockedSecretHands = new Set();
       game.handSizePenalty = 0;
       game.glassBrokenCount = 0;
       resetLevels();
-      game.masterDeck = createStandardMasterDeck();
+      game.masterDeck = createStandardMasterDeck(game.deckId);
       game.deck = [];
       game.hand = [];
       game.playedCards = [];
@@ -592,6 +820,8 @@
       game.showHandTable = false;
       game.showMenu = false;
       game.showDeckOverlay = false;
+      game.showRunSetup = false;
+      game.showCollection = false;
       game.packState = null;
       game.phase = 'select';
       game.queue = [];
@@ -604,6 +834,7 @@
       }
       game.roundRoll = null;
       game.pendingOutcome = null;
+      if (PJ.PROFILE) PJ.PROFILE.recordRunStart(game.seeded, game._profileStorage || game._storage);
       syncUpcomingBlindPreview();
       setState('blindSelect');
       persistRun();
@@ -614,6 +845,18 @@
       const store = storage || game._storage;
       const data = PJ.SAVE.loadRun(store);
       if (!data) return false;
+
+      game.deckId = data.deckId || 'red';
+      game.stakeId = data.stakeId || 'white';
+      game.seed = data.seed || 'PIXELJKR';
+      game.seeded = !!data.seeded;
+      game.rng = PJ.RNG
+        ? PJ.RNG.createRng(typeof data.rngState === 'number' ? data.rngState : game.seed)
+        : { next: Math.random, shuffle, pick: pickOne, getState: () => 1, setState: () => {} };
+      game.bossDisabledJokerIdx = typeof data.bossDisabledJokerIdx === 'number' ? data.bossDisabledJokerIdx : -1;
+      game.runEndedRecorded = false;
+      game.lastBuildTitle = null;
+      game.lastRunMedal = null;
 
       game.endless = !!data.endless;
       game.ante = data.ante;
@@ -645,9 +888,9 @@
       game.masterSeq = Math.max(1, data.masterSeq || 1);
       game.consSeq = Math.max(1, data.consSeq || 1);
 
-      game.vouchers = new Set(data.vouchers || []);
+      game.vouchers = new Set((data.vouchers || []).filter((vid) => !D.VOUCHER_MAP || !!D.VOUCHER_MAP[vid]));
       game.unlockedSecretHands = new Set(data.unlockedSecretHands || []);
-      game.activeTags = (data.activeTags || []).slice();
+      game.activeTags = (data.activeTags || []).filter((tid) => !D.SKIP_TAG_MAP || !!D.SKIP_TAG_MAP[tid]);
       game.blindTags = Array.isArray(data.blindTags) ? data.blindTags.slice(0, 2) : rollAnteSkipTags();
       game.skippedBlinds = Array.isArray(data.skippedBlinds) ? [!!data.skippedBlinds[0], !!data.skippedBlinds[1]] : [false, false];
 
@@ -674,10 +917,13 @@
 
       game.jokers = (data.jokers || []).map((raw, i) => {
         const slot = L ? L.jokerSlotPos(i, Math.max(5, data.jokers.length)) : { x: 264 };
-        const inst = makeJokerInstance(raw.id, raw.edition, slot.x);
+        const inst = makeJokerInstance(raw.id, raw.edition, slot.x, raw.stickers || []);
         const def = D.JOKER_MAP[raw.id];
         inst.state = Object.assign(def && def.initState ? def.initState() : {}, raw.state || {});
         inst.sellBonus = raw.sellBonus || 0;
+        inst.perishRounds = raw.perishRounds !== undefined ? raw.perishRounds : inst.perishRounds;
+        inst.debuffed = !!raw.debuffed;
+        inst.bossDisabled = !!raw.bossDisabled;
         inst.scale = 1;
         inst.shake = 0;
         inst.flash = 0;
@@ -685,7 +931,7 @@
       });
       syncJokerPositions(true);
 
-      game.consumables = (data.consumables || []).map((c) => ({ uid: c.uid, kind: c.kind, id: c.id }));
+      game.consumables = (data.consumables || []).map((c) => ({ uid: c.uid, kind: c.kind, id: c.id, negative: !!c.negative }));
       game.shopItems = (data.shopItems || []).map((it) => ({ ...it }));
       game.shopVoucher = data.shopVoucher ? { ...data.shopVoucher } : null;
       game.shopPacks = (data.shopPacks || []).map((pk) => ({ ...pk }));
@@ -777,6 +1023,16 @@
     }
 
     function toggleMenu() {
+      if (game.showRunSetup) {
+        game.showRunSetup = false;
+        if (PJ.AUDIO) PJ.AUDIO.select(false);
+        return;
+      }
+      if (game.showCollection) {
+        game.showCollection = false;
+        if (PJ.AUDIO) PJ.AUDIO.select(false);
+        return;
+      }
       if (game.showDeckOverlay) {
         game.showDeckOverlay = false;
         if (PJ.AUDIO) PJ.AUDIO.select(false);
@@ -809,7 +1065,7 @@
 
     function buildRoundDeck() {
       const cards = game.masterDeck.map((mc) => makeRuntimeCard(mc));
-      return shuffle(cards);
+      return rngShuffle(cards);
     }
 
     function layoutCardRow(cards, selSet) {
@@ -985,7 +1241,9 @@
     function startBlind(idx) {
       if (idx !== game.blindIdx) return;
       const info = getBlindInfo(idx);
-      const boss = info.boss;
+      const rawB = info.boss;
+      if (rawB) discover('bosses', rawB.id);
+      const boss = hasActiveChicot() ? null : rawB;
       setState('play');
       game.phase = 'busy';
       game.targetScore = info.target;
@@ -1010,8 +1268,12 @@
       game.popups = [];
       game.fx = [];
       game.roundRoll = null;
+      clearBossDisabled();
 
-      if (boss && L) {
+      if (rawB && hasActiveChicot() && L) {
+        const tc = L.tableCenter();
+        spawnPopup(tc.x, 168, '奇科封印了 Boss!', '#c084fc', { bg: '#2e1065', border: '#e879f9', big: true });
+      } else if (boss && L) {
         const tc = L.tableCenter();
         fx('hex-sigil', tc.x, tc.y + 38, {
           scale: 1.5,
@@ -1024,6 +1286,12 @@
           PJ.VFX.shake(game.vfx, 5, 0.3, isReduced());
           PJ.VFX.flash(game.vfx, '#e63946', 0.16, 0.22, isReduced());
         }
+        if (boss.shuffleJokers && game.jokers.length > 1) {
+          rngShuffle(game.jokers);
+          syncJokerPositions(false);
+          spawnPopup(tc.x, 158, '琥珀橡果打乱了小丑!', '#fbbf24', { bg: '#451a03', border: '#f59e0b', big: true });
+        }
+        applyCrimsonHeart();
       }
 
       enqueueDeal(game.handLimit, () => {
@@ -1209,8 +1477,10 @@
           PJ.VFX.flash(game.vfx, '#ffd166', 0.2, 0.2, isReduced());
         }
 
-        // End-of-round held cards (Gold Card +$3, Blue Seal Planet spawn) + Golden Joker + Egg + Investment Tag
-        const mimeCount = game.jokers.filter((j) => j.id === 'mime').length;
+        clearBossDisabled();
+
+        // End-of-round held cards (Gold Card +$3, Blue Seal Planet spawn) + Golden Joker + Egg + Investment Tag + Stake Stickers
+        const mimeCount = game.jokers.filter((j) => j.id === 'mime' && !j.debuffed).length;
         let goldBonus = 0;
         for (let i = 0; i < game.hand.length; i++) {
           const hc = game.hand[i];
@@ -1225,11 +1495,27 @@
         }
 
         let jokerBonus = 0;
+        let rentalFee = 0;
         for (let i = 0; i < game.jokers.length; i++) {
           const jk = game.jokers[i];
           const def = D.JOKER_MAP[jk.id];
-          if (def && def.roundEndMoney) jokerBonus += def.roundEndMoney;
-          if (def && def.roundEndSellBonus) jk.sellBonus = (jk.sellBonus || 0) + def.roundEndSellBonus;
+          if (!jk.debuffed) {
+            if (def && def.roundEndMoney) jokerBonus += def.roundEndMoney;
+            if (def && def.roundEndSellBonus) jk.sellBonus = (jk.sellBonus || 0) + def.roundEndSellBonus;
+          }
+          // Perishable sticker countdown
+          if (jk.stickers && jk.stickers.includes('perishable') && !jk.debuffed) {
+            jk.perishRounds = Math.max(0, (jk.perishRounds || 0) - 1);
+            if (jk.perishRounds <= 0) {
+              jk.debuffed = true;
+              const slot = L ? L.jokerSlotPos(i, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
+              spawnPopup(slot.cx, slot.y + slot.h + 4, '易腐失效!', '#7dd3fc', { bg: '#1e293b', border: '#38bdf8', vy: 18 });
+            }
+          }
+          // Rental sticker end-of-round fee ($3 each)
+          if (jk.stickers && jk.stickers.includes('rental')) {
+            rentalFee += 3;
+          }
         }
 
         let tagBonus = 0;
@@ -1245,7 +1531,7 @@
         const interest = Math.min(getMaxInterest(), Math.floor(game.money / 5));
         const handsBonus = game.handsLeft;
         const extraBonus = goldBonus + jokerBonus + tagBonus;
-        const totalEarn = info.reward + handsBonus + interest + extraBonus;
+        const totalEarn = info.reward + handsBonus + interest + extraBonus - rentalFee;
         game.cashoutInfo = {
           blindName: info.name,
           blindKind: info.kind,
@@ -1256,6 +1542,7 @@
           goldBonus,
           jokerBonus,
           tagBonus,
+          rentalFee,
           total: totalEarn
         };
         game.cashoutRevealT = 0;
@@ -1267,6 +1554,7 @@
       }
 
       if (game.handsLeft <= 0 || (game.hand.length === 0 && game.deck.length === 0)) {
+        clearBossDisabled();
         if (PJ.AUDIO) PJ.AUDIO.lose();
         setState('gameover');
         game.phase = 'select';
@@ -1274,6 +1562,7 @@
         return;
       }
 
+      applyCrimsonHeart();
       const need = Math.min(game.handLimit - game.hand.length, game.deck.length);
       if (need > 0) {
         enqueueDeal(need, () => {
@@ -1344,34 +1633,74 @@
 
       // DNA Joker: first hand of round with exactly 1 card -> permanently clone & add to hand!
       if (game.handsPlayedInRound === 0 && sel.length === 1) {
-        const dnaCount = game.jokers.filter((j) => j.id === 'dna').length;
+        const dnaCount = game.jokers.filter((j) => j.id === 'dna' && !j.debuffed && !j.bossDisabled).length;
         for (let d = 0; d < dnaCount; d++) {
           addCardToMaster(sel[0], game.hand);
           spawnPopup(592, 160, 'DNA 克隆!', '#67e8f9', { bg: '#0c273b', border: '#38bdf8', big: true });
         }
-        if (dnaCount > 0) sortHand(game.sortMode);
+        if (dnaCount > 0 && (game.sortMode === 'rank' || game.sortMode === 'suit')) sortHand(game.sortMode);
       }
       game.handsPlayedInRound++;
+
+      const bossNow = activeBoss();
+
+      // Tooth Boss: pay $1 per played card
+      if (bossNow && bossNow.payPerCard && sel.length > 0) {
+        const lost = Math.min(game.money, sel.length * bossNow.payPerCard);
+        if (lost > 0) {
+          game.money -= lost;
+          if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.9);
+          spawnPopup(592, 166, '牙齿 -$' + lost, '#fca5a5', { bg: '#450a0a', border: '#ef4444', big: true });
+        }
+      }
+
+      // Hook Boss: randomly discard up to 2 held cards on play
+      if (bossNow && bossNow.discardOnPlay && game.hand.length > 0) {
+        const dropCount = Math.min(bossNow.discardOnPlay, game.hand.length);
+        const dropPool = rngShuffle(game.hand.slice()).slice(0, dropCount);
+        const dropIds = new Set(dropPool.map((c) => c.id));
+        game.hand = game.hand.filter((c) => !dropIds.has(c.id));
+        spawnPopup(592, 308, '钩子弃牌 ×' + dropCount, '#fdba74', { bg: '#431407', border: '#f97316' });
+      }
 
       layoutHand();
       layoutPlayed();
 
+      // Arm Boss: downgrade played hand type by 1 level (min Lv.1) before scoring
+      if (bossNow && bossNow.downgradeHand) {
+        const preEval = PJ.POKER.evaluateHand(sel, PJ.POKER.extractRules(game.jokers));
+        if ((game.levels[preEval.type] || 1) > 1) {
+          game.levels[preEval.type]--;
+          spawnPopup(592, 194, '手臂降级: ' + D.HANDS[preEval.type].name + ' Lv.' + game.levels[preEval.type], '#93c5fd', {
+            bg: '#1e3a8a',
+            border: '#3b82f6'
+          });
+        }
+      }
+
       const res = PJ.POKER.computeScore(sel, game.jokers, {
         levels: game.levels,
-        boss: activeBoss(),
+        boss: bossNow,
+        deckId: game.deckId,
+        vouchers: game.vouchers,
+        consumables: game.consumables,
         discardsLeft: game.discardsLeft,
         money: game.money,
         deckCount: game.deck.length,
         heldHand: game.hand,
         handPlayCounts: game.handPlayCounts,
         masterDeck: game.masterDeck,
-        glassBrokenCount: game.glassBrokenCount
+        glassBrokenCount: game.glassBrokenCount,
+        rng: () => rand()
       });
 
       game.lastPlayedHandType = res.type;
       game.handPlayCounts[res.type] = (game.handPlayCounts[res.type] || 0) + 1;
       if (D.HANDS[res.type] && D.HANDS[res.type].secret) {
         game.unlockedSecretHands.add(res.type);
+      }
+      if (PJ.PROFILE) {
+        PJ.PROFILE.recordHandPlayed(res.type, res.total, game.ante, game.seeded, game._profileStorage || game._storage);
       }
 
       if (res.total > game.bestHand) game.bestHand = res.total;
@@ -1505,6 +1834,32 @@
                 if (ev.isXMult) PJ.AUDIO.xmult();
                 else PJ.AUDIO.mult(soundStep++);
               }
+            } else if (ev.kind === 'consumable') {
+              const cSlot = L ? L.consumableSlotPos(ev.jokerIndex || 0, getMaxConsumables()) : { cx: 810, cy: 90 };
+              spawnPopup(cSlot.cx, cSlot.cy + 36, '天文台 ' + ev.text, '#ffffff', {
+                bg: '#1e3a8a',
+                border: '#38bdf8',
+                vy: 18,
+                big: true
+              });
+              if (game.vfx && PJ.VFX) {
+                PJ.VFX.burstMult(game.vfx, cSlot.cx, cSlot.cy, true);
+                PJ.VFX.bump(game.vfx, 'mult', 1.25);
+              }
+              if (PJ.AUDIO) PJ.AUDIO.xmult();
+            } else if (ev.kind === 'balance') {
+              const tc = L ? L.tableCenter() : { x: 592, y: 268 };
+              spawnPopup(tc.x, 190, '⚡ 等离子平衡!', '#f0abfc', {
+                bg: '#3b0764',
+                border: '#e879f9',
+                big: true
+              });
+              if (game.vfx && PJ.VFX) {
+                PJ.VFX.bump(game.vfx, 'chips', 1.35);
+                PJ.VFX.bump(game.vfx, 'mult', 1.35);
+                PJ.VFX.flash(game.vfx, '#c084fc', 0.18, 0.2, isReduced());
+              }
+              if (PJ.AUDIO && PJ.AUDIO.foil) PJ.AUDIO.foil();
             }
           }
         });
@@ -1590,13 +1945,13 @@
       const suitCols = PJ.ART ? PJ.ART.suitColors(game.settings.highContrastSuits) : {};
 
       // Burnt Joker: first discard levels up discarded hand type!
-      if (isFirstDiscard && discarded.length > 0 && game.jokers.some((j) => j.id === 'burnt')) {
+      if (isFirstDiscard && discarded.length > 0 && game.jokers.some((j) => j.id === 'burnt' && !j.debuffed && !j.bossDisabled)) {
         const evalDisc = PJ.POKER.evaluateHand(discarded, PJ.POKER.extractRules(game.jokers));
         levelUpHand(evalDisc.type, 592, 230);
       }
 
       // Trading Card: first discard of single card destroys it & gives +$3!
-      if (isFirstDiscard && discarded.length === 1 && game.jokers.some((j) => j.id === 'trading_card')) {
+      if (isFirstDiscard && discarded.length === 1 && game.jokers.some((j) => j.id === 'trading_card' && !j.debuffed && !j.bossDisabled)) {
         removeMasterCard(discarded[0].masterId);
         game.money += 3;
         coinBurst(discarded[0].x + cw / 2, discarded[0].y + ch / 2, 4);
@@ -1606,13 +1961,29 @@
         });
       }
 
-      // Green Joker loses -1 mult on discard
+      // Green Joker (-1 mult) & Yorick (+1x every 23 discarded cards)
       for (let i = 0; i < game.jokers.length; i++) {
         const jk = game.jokers[i];
+        if (jk.debuffed || jk.bossDisabled) continue;
         if (jk.id === 'green_joker' && jk.state && jk.state.mult > 0) {
           jk.state.mult = Math.max(0, jk.state.mult - 1);
           const slot = L ? L.jokerSlotPos(i, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
           spawnPopup(slot.cx, slot.y + slot.h + 4, '-1 倍率', '#fda4af', { bg: '#334155', vy: 18 });
+        } else if (jk.id === 'yorick' && discarded.length > 0) {
+          if (!jk.state) jk.state = { xmult: 1, left: 23 };
+          jk.state.left = (jk.state.left !== undefined ? jk.state.left : 23) - discarded.length;
+          while (jk.state.left <= 0) {
+            jk.state.left += 23;
+            jk.state.xmult = Math.round(((jk.state.xmult || 1) + 1) * 100) / 100;
+            jk.scale = 1.26;
+            jk.flash = 0.85;
+            const slot = L ? L.jokerSlotPos(i, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
+            spawnPopup(slot.cx, slot.y + slot.h + 4, '约里克 ×' + jk.state.xmult, '#ffffff', {
+              bg: '#581c87',
+              border: '#e879f9',
+              vy: 18
+            });
+          }
         }
       }
 
@@ -1623,7 +1994,7 @@
         fx('poof', cx, cy + 16, { scale: 0.68, rate: 1.6, layer: 'cards-over' });
         if (game.vfx && PJ.VFX) PJ.VFX.discardShreds(game.vfx, cx, cy, suitCols[c.suit]);
         if (c.seal === 'purple' && D.TAROTS) {
-          const t = pickOne(D.TAROTS);
+          const t = rngPick(D.TAROTS);
           if (t && addConsumable('tarot', t.id)) {
             spawnPopup(cx, cy - 16, '紫封: ' + t.name, '#e9d5ff', { bg: '#3b0764', border: '#c084fc' });
           }
@@ -1654,6 +2025,7 @@
       if (!def) return false;
       if (item.kind === 'planet') return true;
       if (def.targetType === 'none') return true;
+      if (def.targetType === 'soul') return game.jokers.length < getMaxJokers();
       if (def.targetType === 'hand_any') return !!(activeHand && activeHand.length > 0);
       if (def.targetType === 'joker') return game.jokers.some((j) => !j.edition);
       if (def.targetType === 'cards') {
@@ -1667,6 +2039,8 @@
     function applyConsumableEffect(item, activeHand, selSet, originPos) {
       const def = getConsumableDef(item);
       if (!def) return false;
+      if (item.kind === 'tarot') discover('tarots', item.id);
+      else if (item.kind === 'spectral') discover('spectrals', item.id);
       const ox = originPos ? originPos.x : 592;
       const oy = originPos ? originPos.y : 250;
 
@@ -1749,9 +2123,10 @@
       } else if (def.action === 'wheel') {
         const cands = game.jokers.filter((j) => !j.edition);
         if (cands.length === 0) return false;
-        if (Math.random() < 0.25) {
+        const oddsMult = PJ.POKER.extractRules(game.jokers).oddsMult || 1;
+        if (rand() < Math.min(1, 0.25 * oddsMult)) {
           foilTriggered = true;
-          const jk = pickOne(cands);
+          const jk = rngPick(cands);
           jk.edition = rollRandomCardEdition();
           jk.scale = 1.3;
           jk.flash = 0.9;
@@ -1766,6 +2141,25 @@
         } else {
           spawnPopup(ox, oy - 10, '未生效!', '#cbd5e1', { bg: '#2b303a', border: '#94a3b8', big: true });
         }
+      } else if (def.action === 'soul') {
+        if (game.jokers.length >= getMaxJokers()) return false;
+        const legPool = D.LEGENDARY_JOKERS && D.LEGENDARY_JOKERS.length > 0 ? D.LEGENDARY_JOKERS : [];
+        if (legPool.length === 0) return false;
+        const ownedIds = new Set(game.jokers.map((j) => j.id));
+        const unowned = legPool.filter((j) => !ownedIds.has(j.id));
+        const picked = rngPick(unowned.length > 0 ? unowned : legPool);
+        if (!picked) return false;
+        foilTriggered = true;
+        const newIdx = game.jokers.length;
+        const slot = L ? L.jokerSlotPos(newIdx, Math.max(5, newIdx + 1)) : { x: 264, cx: 300, cy: 76 };
+        game.jokers.push(makeJokerInstance(picked.id, null, slot.x, []));
+        syncJokerPositions(false);
+        fx('firework-burst', slot.cx, slot.cy, { scale: 0.85, rate: 1.35, layer: 'over', blend: 'lighter' });
+        spawnPopup(slot.cx, slot.cy + 44, '传奇降临: ' + picked.name + '!', '#f0abfc', {
+          bg: '#3b0764',
+          border: '#ffd166',
+          big: true
+        });
       } else if (def.action === 'aura' && selCards.length === 1) {
         foilTriggered = true;
         const c = selCards[0];
@@ -1782,19 +2176,19 @@
         spawnPopup(c.tx + cw / 2, c.ty - 16, '克隆 ×2!', '#67e8f9', { bg: '#0c2338', border: '#22d3ee', big: true });
       } else if (def.action === 'familiar' || def.action === 'grim') {
         if (!activeHand || activeHand.length === 0) return false;
-        const victim = pickOne(activeHand);
+        const victim = rngPick(activeHand);
         fx('poof', victim.tx + cw / 2, victim.ty + ch / 2, { scale: 0.72, rate: 1.5, layer: 'cards-over' });
         removeMasterCard(victim.masterId);
         const enhs = ['bonus', 'mult', 'glass', 'steel', 'gold', 'lucky', 'wild'];
         for (let k = 0; k < 2; k++) {
-          const rank = def.action === 'grim' ? 14 : pickOne([11, 12, 13]);
-          addCardToMaster({ rank, suit: pickOne(D.SUITS), enhancement: pickOne(enhs) }, activeHand);
+          const rank = def.action === 'grim' ? 14 : rngPick([11, 12, 13]);
+          addCardToMaster({ rank, suit: rngPick(D.SUITS), enhancement: rngPick(enhs) }, activeHand);
         }
       } else if (def.action === 'ectoplasm') {
         const cands = game.jokers.filter((j) => !j.edition);
         if (cands.length === 0) return false;
         foilTriggered = true;
-        const jk = pickOne(cands);
+        const jk = rngPick(cands);
         jk.edition = 'negative';
         jk.scale = 1.3;
         jk.flash = 0.9;
@@ -1806,7 +2200,7 @@
         spawnPopup(slot.cx, slot.cy + 44, '负片 +1槽!', '#c084fc', { bg: '#12081f', border: '#c084fc', big: true });
       } else if (def.action === 'immolate') {
         if (!activeHand || activeHand.length === 0) return false;
-        const pool = shuffle(activeHand.slice());
+        const pool = rngShuffle(activeHand.slice());
         const victims = pool.slice(0, Math.min(5, pool.length));
         victims.forEach((v) => {
           fx('poof', v.tx + cw / 2, v.ty + ch / 2, { scale: 0.7, rate: 1.5, layer: 'cards-over' });
@@ -1887,23 +2281,26 @@
     // Shop Generation & Purchasing
     function rollShopJokerDef(excludeIds, forcedRarity) {
       const owned = new Set(game.jokers.map((j) => j.id));
-      const candidates = D.JOKERS.filter((j) => !owned.has(j.id) && !excludeIds.has(j.id));
+      const candidates = D.JOKERS.filter((j) => j.rarity !== 'legendary' && !owned.has(j.id) && !excludeIds.has(j.id));
       if (candidates.length === 0) return null;
 
       const byRarity = { common: [], uncommon: [], rare: [] };
-      candidates.forEach((j) => byRarity[j.rarity].push(j));
+      candidates.forEach((j) => {
+        if (byRarity[j.rarity]) byRarity[j.rarity].push(j);
+      });
 
       let targetRarity = forcedRarity;
       if (!targetRarity) {
-        const roll = Math.random() * 100;
+        const roll = rand() * 100;
         targetRarity = roll < 70 ? 'common' : roll < 95 ? 'uncommon' : 'rare';
       }
-      if (byRarity[targetRarity].length === 0) {
+      if (!byRarity[targetRarity] || byRarity[targetRarity].length === 0) {
         if (byRarity.common.length > 0) targetRarity = 'common';
         else if (byRarity.uncommon.length > 0) targetRarity = 'uncommon';
         else targetRarity = 'rare';
       }
-      const pick = pickOne(byRarity[targetRarity]);
+      const pick = rngPick(byRarity[targetRarity]);
+      if (!pick) return null;
       excludeIds.add(pick.id);
       return pick;
     }
@@ -1935,21 +2332,31 @@
         }
       }
 
+      const regularSpectrals = (D.SPECTRALS || []).filter((s) => !s.rareSpectral);
+
       for (let i = 0; i < slots; i++) {
         const mustBeJoker = i === 0;
-        const r = Math.random();
-        if (mustBeJoker || r < 0.68) {
+        const r = rand();
+        if (mustBeJoker || r < 0.66) {
           const jDef = rollShopJokerDef(ex, i === 0 ? forcedRarity : null);
           if (jDef) {
             const ed = i === 0 && forcedEdition ? forcedEdition : rollEdition(true);
+            const stickers = i === 0 && freeFirst ? [] : rollJokerStickers();
             const edExtra = ed && D.EDITIONS[ed] ? D.EDITIONS[ed].extraCost : 0;
-            const cost = i === 0 && freeFirst ? 0 : discountPrice(jDef.cost + edExtra);
-            game.shopItems.push({ kind: 'joker', id: jDef.id, edition: ed, cost, free: i === 0 && freeFirst, sold: false });
+            const rawCost = stickers.includes('rental') ? 1 : discountPrice(jDef.cost + edExtra);
+            const cost = i === 0 && freeFirst ? 0 : rawCost;
+            discover('jokers', jDef.id);
+            game.shopItems.push({ kind: 'joker', id: jDef.id, edition: ed, stickers, cost, free: i === 0 && freeFirst, sold: false });
             continue;
           }
         }
-        if (r < 0.85 && D.TAROTS) {
-          const t = pickOne(D.TAROTS);
+        if (game.deckId === 'ghost' && regularSpectrals.length > 0 && r < 0.78) {
+          const sp = rngPick(regularSpectrals);
+          discover('spectrals', sp.id);
+          game.shopItems.push({ kind: 'spectral', id: sp.id, cost: discountPrice(sp.cost), sold: false });
+        } else if (r < 0.85 && D.TAROTS) {
+          const t = rngPick(D.TAROTS);
+          discover('tarots', t.id);
           game.shopItems.push({ kind: 'tarot', id: t.id, cost: discountPrice(t.cost), sold: false });
         } else {
           const pl = rollPlanetDef(false);
@@ -1974,7 +2381,7 @@
       const used = new Set();
       while (picked.length < 2) {
         const tot = weights.reduce((a, b) => a + (used.has(b.id) ? 0 : b.w), 0);
-        let r = Math.random() * tot;
+        let r = rand() * tot;
         for (let i = 0; i < weights.length; i++) {
           if (used.has(weights[i].id)) continue;
           r -= weights[i].w;
@@ -1995,10 +2402,12 @@
       game.phase = 'select';
       game.rerollCost = getBaseRerollCost();
       populateShop(true);
-      game.shopVoucher =
-        game.anteVoucherId && !game.vouchers.has(game.anteVoucherId)
-          ? { id: game.anteVoucherId, cost: discountPrice(D.VOUCHER_MAP[game.anteVoucherId].cost), sold: false }
-          : null;
+      if (game.anteVoucherId && !game.vouchers.has(game.anteVoucherId)) {
+        discover('vouchers', game.anteVoucherId);
+        game.shopVoucher = { id: game.anteVoucherId, cost: discountPrice(D.VOUCHER_MAP[game.anteVoucherId].cost), sold: false };
+      } else {
+        game.shopVoucher = null;
+      }
       game.shopPacks = rollShopPacks();
       persistRun();
     }
@@ -2017,9 +2426,9 @@
       if (game.state !== 'cashout' || !game.cashoutInfo) return;
       if (PJ.AUDIO) PJ.AUDIO.buy();
       const earn = game.cashoutInfo.total;
-      game.money += earn;
+      game.money = Math.max(0, game.money + earn);
       const cp = L ? L.CASHOUT_PANEL : { x: 332, y: 164, w: 520, h: 332 };
-      coinBurst(cp.x + cp.w / 2, cp.y + cp.h - 54, Math.min(12, Math.max(5, earn)));
+      if (earn > 0) coinBurst(cp.x + cp.w / 2, cp.y + cp.h - 54, Math.min(12, Math.max(5, earn)));
       game.cashoutInfo = null;
       game.blindIdx++;
       if (game.blindIdx >= 3) {
@@ -2029,7 +2438,7 @@
         }
         game.ante++;
         game.blindIdx = 0;
-        game.anteBossId = pickBoss(game.anteBossId);
+        game.anteBossId = pickBoss(game.anteBossId, game.ante);
         game.anteVoucherId = rollAnteVoucher();
         game.blindTags = rollAnteSkipTags();
         game.skippedBlinds = [false, false];
@@ -2042,7 +2451,7 @@
       game.endless = true;
       game.ante++;
       game.blindIdx = 0;
-      game.anteBossId = pickBoss(game.anteBossId);
+      game.anteBossId = pickBoss(game.anteBossId, game.ante);
       game.anteVoucherId = rollAnteVoucher();
       game.blindTags = rollAnteSkipTags();
       game.skippedBlinds = [false, false];
@@ -2063,7 +2472,7 @@
         const newIdx = game.jokers.length;
         const total = Math.max(5, newIdx + 1);
         const targetSlot = L ? L.jokerSlotPos(newIdx, total) : { x: 264, y: 26, cx: 301, cy: 76 };
-        game.jokers.push(makeJokerInstance(item.id, item.edition, targetSlot.x));
+        game.jokers.push(makeJokerInstance(item.id, item.edition, targetSlot.x, item.stickers || []));
         syncJokerPositions(false);
         if (PJ.AUDIO) PJ.AUDIO.buy();
         fx('collect-burst', targetSlot.cx, targetSlot.cy + 14, { scale: 0.75, rate: 1.4, layer: 'over', blend: 'lighter' });
@@ -2084,11 +2493,11 @@
         return true;
       }
 
-      if (item.kind === 'tarot') {
+      if (item.kind === 'tarot' || item.kind === 'spectral') {
         if (game.consumables.length >= getMaxConsumables()) return false;
         game.money -= item.cost;
         item.sold = true;
-        addConsumable('tarot', item.id);
+        addConsumable(item.kind, item.id);
         if (PJ.AUDIO) PJ.AUDIO.buy();
         const cSlot = L ? L.consumableSlotPos(game.consumables.length - 1, getMaxConsumables()) : { cx: 810, cy: 90 };
         fx('collect-burst', cSlot.cx, cSlot.cy + 8, { scale: 0.65, rate: 1.4, layer: 'over', blend: 'lighter' });
@@ -2121,21 +2530,33 @@
       game.money -= v.cost;
       v.sold = true;
       game.vouchers.add(v.id);
-      if (v.id === 'clearance') {
-        game.shopItems.forEach((it) => { if (!it.sold && !it.free) it.cost = discountPrice(it.cost); });
-        game.shopPacks.forEach((pk) => { if (!pk.sold) pk.cost = discountPrice(pk.cost); });
+      discover('vouchers', v.id);
+      if (v.id === 'clearance' || v.id === 'liquidation') {
+        game.shopItems.forEach((it) => {
+          if (!it.sold && !it.free && !(it.stickers && it.stickers.includes('rental'))) {
+            const def = it.kind === 'joker' ? D.JOKER_MAP[it.id] : getConsumableDef(it);
+            const edExtra = it.edition && D.EDITIONS[it.edition] ? D.EDITIONS[it.edition].extraCost : 0;
+            it.cost = discountPrice(((def && def.cost) || it.cost) + edExtra);
+          }
+        });
+        game.shopPacks.forEach((pk) => {
+          if (!pk.sold) pk.cost = discountPrice(D.PACK_MAP[pk.id].cost);
+        });
       }
-      if (v.id === 'reroll_surplus') {
+      if (v.id === 'reroll_surplus' || v.id === 'reroll_glut') {
         game.rerollCost = Math.max(1, game.rerollCost - 2);
       }
-      if (v.id === 'overstock') {
-        // Immediately add a 3rd shelf item!
+      if (v.id === 'overstock' || v.id === 'overstock_plus') {
+        // Immediately add an extra shelf item!
         const ex = new Set(game.shopItems.filter((x) => x.kind === 'joker').map((x) => x.id));
         const jDef = rollShopJokerDef(ex, null);
         if (jDef) {
           const ed = rollEdition(true);
+          const stickers = rollJokerStickers();
           const edExtra = ed && D.EDITIONS[ed] ? D.EDITIONS[ed].extraCost : 0;
-          game.shopItems.push({ kind: 'joker', id: jDef.id, edition: ed, cost: discountPrice(jDef.cost + edExtra), sold: false });
+          const cost = stickers.includes('rental') ? 1 : discountPrice(jDef.cost + edExtra);
+          discover('jokers', jDef.id);
+          game.shopItems.push({ kind: 'joker', id: jDef.id, edition: ed, stickers, cost, sold: false });
           syncLegacyShopAliases();
         }
       }
@@ -2165,9 +2586,22 @@
       const options = [];
 
       if (packId === 'arcana') {
-        const pool = shuffle(D.TAROTS.slice());
+        const pool = rngShuffle(D.TAROTS.slice());
+        const regularSpectrals = (D.SPECTRALS || []).filter((s) => !s.rareSpectral);
+        let soulRolled = false;
         for (let i = 0; i < Math.min(numChoices, pool.length); i++) {
-          options.push({ kind: 'tarot', id: pool[i].id, picked: false });
+          if (!soulRolled && D.SPECTRAL_MAP && D.SPECTRAL_MAP.soul && rand() < 0.03) {
+            soulRolled = true;
+            discover('spectrals', 'soul');
+            options.push({ kind: 'spectral', id: 'soul', picked: false });
+          } else if (game.vouchers.has('omen_globe') && regularSpectrals.length > 0 && rand() < 0.2) {
+            const sp = rngPick(regularSpectrals);
+            discover('spectrals', sp.id);
+            options.push({ kind: 'spectral', id: sp.id, picked: false });
+          } else {
+            discover('tarots', pool[i].id);
+            options.push({ kind: 'tarot', id: pool[i].id, picked: false });
+          }
         }
       } else if (packId === 'celestial') {
         const used = new Set();
@@ -2187,15 +2621,15 @@
       } else if (packId === 'standard') {
         const enhs = D.ENHANCEMENT_LIST;
         for (let i = 0; i < numChoices; i++) {
-          const enh = Math.random() < 0.65 ? pickOne(enhs) : null;
+          const enh = rand() < 0.65 ? rngPick(enhs) : null;
           const ed = rollEdition(false);
-          const seal = Math.random() < 0.25 ? pickOne(D.SEAL_LIST) : null;
+          const seal = rand() < 0.25 ? rngPick(D.SEAL_LIST) : null;
           options.push({
             kind: 'card',
             card: {
               id: game.cardSeq++,
-              rank: 2 + Math.floor(Math.random() * 13),
-              suit: pickOne(D.SUITS),
+              rank: 2 + Math.floor(rand() * 13),
+              suit: rngPick(D.SUITS),
               enhancement: enh,
               edition: ed,
               seal,
@@ -2209,18 +2643,28 @@
         for (let i = 0; i < numChoices; i++) {
           const jDef = rollShopJokerDef(ex, null);
           if (jDef) {
-            options.push({ kind: 'joker', id: jDef.id, edition: rollEdition(true), picked: false });
+            discover('jokers', jDef.id);
+            options.push({ kind: 'joker', id: jDef.id, edition: rollEdition(true), stickers: rollJokerStickers(), picked: false });
           }
         }
       } else if (packId === 'spectral') {
-        const pool = shuffle(D.SPECTRALS.slice());
+        const regularSpectrals = D.SPECTRALS.filter((s) => !s.rareSpectral);
+        const pool = rngShuffle(regularSpectrals.slice());
+        let soulRolled = false;
         for (let i = 0; i < Math.min(numChoices, pool.length); i++) {
-          options.push({ kind: 'spectral', id: pool[i].id, picked: false });
+          if (!soulRolled && D.SPECTRAL_MAP && D.SPECTRAL_MAP.soul && rand() < 0.05) {
+            soulRolled = true;
+            discover('spectrals', 'soul');
+            options.push({ kind: 'spectral', id: 'soul', picked: false });
+          } else {
+            discover('spectrals', pool[i].id);
+            options.push({ kind: 'spectral', id: pool[i].id, picked: false });
+          }
         }
       }
 
       const tempHand = def.needsHand
-        ? shuffle(game.masterDeck.slice()).slice(0, Math.min(8, game.masterDeck.length)).map((mc) => makeRuntimeCard(mc))
+        ? rngShuffle(game.masterDeck.slice()).slice(0, Math.min(8, game.masterDeck.length)).map((mc) => makeRuntimeCard(mc))
         : [];
       if (tempHand.length > 0 && (game.sortMode === 'rank' || game.sortMode === 'suit')) {
         sortCards(tempHand, game.sortMode);
@@ -2284,7 +2728,7 @@
         }
         const newIdx = game.jokers.length;
         const slot = L ? L.jokerSlotPos(newIdx, Math.max(5, newIdx + 1)) : { x: 264, y: 26, cx: 301, cy: 76 };
-        game.jokers.push(makeJokerInstance(opt.id, opt.edition, slot.x));
+        game.jokers.push(makeJokerInstance(opt.id, opt.edition, slot.x, opt.stickers || []));
         syncJokerPositions(false);
         opt.picked = true;
         ps.picksLeft--;
@@ -2298,6 +2742,8 @@
             ps.hint = '请先在下方选中 ' + (def.minSel === def.maxSel ? def.minSel : def.minSel + '-' + def.maxSel) + ' 张手牌，再点击「' + def.name + '」';
           } else if (def && def.targetType === 'joker') {
             ps.hint = '需要至少 1 张无版本小丑牌才能使用「' + def.name + '」';
+          } else if (def && def.targetType === 'soul') {
+            ps.hint = '小丑槽位已满，请先卖出顶部小丑再召唤传奇';
           }
           if (PJ.AUDIO) PJ.AUDIO.select(false);
           return false;
@@ -2337,6 +2783,24 @@
 
     function leaveShop() {
       if (game.state !== 'shop') return;
+      // Perkeo Legendary: duplicate 1 random consumable with Negative on leaving shop
+      for (let i = 0; i < game.jokers.length; i++) {
+        const jk = game.jokers[i];
+        if (jk.id === 'perkeo' && !jk.debuffed && game.consumables.length > 0) {
+          const src = rngPick(game.consumables);
+          if (src && addConsumable(src.kind, src.id, { negative: true })) {
+            const slot = L ? L.jokerSlotPos(i, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
+            jk.scale = 1.26;
+            jk.flash = 0.85;
+            if (PJ.AUDIO && PJ.AUDIO.foil) PJ.AUDIO.foil();
+            spawnPopup(slot.cx, slot.y + slot.h + 6, '佩尔科负片复制!', '#2dd4bf', {
+              bg: '#0f2e2b',
+              border: '#2dd4bf',
+              big: true
+            });
+          }
+        }
+      }
       setState('blindSelect');
       persistRun();
     }
@@ -2383,8 +2847,14 @@
 
     function sellOwnedJoker() {
       const idx = game.selectedJokerIdx;
-      if (idx < 0 || idx >= game.jokers.length) return;
+      if (idx < 0 || idx >= game.jokers.length) return false;
       const jk = game.jokers[idx];
+      if (jk.stickers && jk.stickers.includes('eternal')) {
+        const slot = L ? L.jokerSlotPos(idx, Math.max(5, game.jokers.length)) : { cx: 300, y: 26, h: 100 };
+        if (PJ.AUDIO) PJ.AUDIO.select(false);
+        spawnPopup(slot.cx, slot.y + slot.h + 4, '永恒小丑无法卖出', '#d8b4fe', { bg: '#2e1065', border: '#a855f7' });
+        return false;
+      }
       const val = getJokerSellValue(jk);
       const slot = L ? L.jokerSlotPos(idx, Math.max(5, game.jokers.length)) : { cx: 300, cy: 76 };
       game.money += val;
@@ -2395,6 +2865,7 @@
       fx('poof', slot.cx, slot.cy + 16, { scale: 0.68, rate: 1.6, layer: 'over' });
       coinBurst(slot.cx, slot.cy, Math.min(8, Math.max(3, val + 2)));
       persistRun();
+      return true;
     }
 
     function cycleSpeed() {
@@ -2505,6 +2976,11 @@
 
     game.api = {
       startNewRun,
+      openRunSetup,
+      setRunConfig,
+      toggleCollection,
+      setCollectionTab,
+      setCollectionPage,
       resumeSavedRun,
       hasSavedRun,
       getSavedSummary,
@@ -2516,7 +2992,10 @@
       toggleSetting,
       pulseKey,
       getBlindInfo,
+      rawBoss,
       activeBoss,
+      hasActiveChicot,
+      getStakeDef,
       getMaxJokers,
       getMaxConsumables,
       getMaxInterest,

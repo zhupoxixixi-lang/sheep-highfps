@@ -1748,7 +1748,26 @@
       ctx.fillRect(ix, iy, w, drawH);
     }
 
+    // Debuffed overlay (Perishable expired or Crimson Heart disabled)
+    if (o.debuffed) {
+      ctx.fillStyle = 'rgba(12, 16, 26, 0.56)';
+      ctx.fillRect(ix, iy, w, drawH);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ix + 10, iy + 14);
+      ctx.lineTo(ix + w - 10, iy + drawH - 14);
+      ctx.moveTo(ix + w - 10, iy + 14);
+      ctx.lineTo(ix + 10, iy + drawH - 14);
+      ctx.stroke();
+    }
+
     ctx.restore();
+
+    // Stake Stickers (Eternal / Perishable / Rental)
+    if (o.stickers && o.stickers.length > 0 && PJ.ART && typeof PJ.ART.drawJokerStickers === 'function') {
+      PJ.ART.drawJokerStickers(ctx, o.stickers, o.perishRounds, ix, iy, w, drawH, fontStack);
+    }
 
     // Outer rarity / selection pixel bevel border
     const borderCol = o.selected ? '#ffd166' : o.copyTargetHighlight ? '#38bdf8' : o.hovered ? '#7dd3fc' : rar.color;
@@ -1756,6 +1775,13 @@
       const pulseA = o.reducedMotion ? 0.7 : 0.55 + 0.35 * Math.sin(time * 7);
       ctx.save();
       ctx.strokeStyle = 'rgba(56, 189, 248, ' + pulseA.toFixed(2) + ')';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(ix - 2, iy - 2, w + 4, drawH + 4);
+      ctx.restore();
+    } else if (def.rarity === 'legendary' && !o.debuffed) {
+      const pulseA = o.reducedMotion ? 0.75 : 0.55 + 0.35 * Math.sin(time * 5.5);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(232, 121, 249, ' + pulseA.toFixed(2) + ')';
       ctx.lineWidth = 2;
       ctx.strokeRect(ix - 2, iy - 2, w + 4, drawH + 4);
       ctx.restore();
@@ -1815,19 +1841,24 @@
     // Deep cosmic backdrop
     drawCardPattern(ctx, 'starfield', ix + 2, iy + 2, w - 4, h - 4, art.bg, '#2b3c64');
 
-    // Twinkling pixel stars
-    const stars = [[12, 14], [56, 18], [16, 62], [60, 56], [42, 12]];
+    // Twinkling pixel stars (proportional to card size so they stay strictly inside frame)
+    const stars = [[0.18, 0.16], [0.80, 0.20], [0.22, 0.62], [0.80, 0.56], [0.56, 0.14]];
     for (let i = 0; i < stars.length; i++) {
       const blink = o.reducedMotion ? true : Math.sin(time * 3.5 + i * 1.7) > -0.2;
       if (blink) {
+        const sx = ix + Math.min(w - 6, Math.max(4, Math.round(w * stars[i][0])));
+        const sy = iy + Math.min(h - 28, Math.max(4, Math.round(h * stars[i][1])));
         ctx.fillStyle = i % 2 === 0 ? '#ffd166' : '#bae6fd';
-        ctx.fillRect(ix + stars[i][0], iy + stars[i][1], 2, 2);
+        ctx.fillRect(sx, sy, 2, 2);
       }
     }
 
-    // Center 16x16 planet sprite at 3x scale (48x48)
+    // Center 16x16 planet sprite (2x inside compact consumable slot, 3x on larger cards)
+    const pScale = w < 60 ? 2 : 3;
+    const pSize = 16 * pScale;
     const bob = o.reducedMotion ? 0 : Math.round(Math.sin(time * 2.5) * 1.5);
-    drawSprite(ctx, 'planet_' + handId, art.sprite, art.palette, ix + Math.round((w - 48) / 2), iy + 14 + bob, 3);
+    const pY = iy + Math.max(6, Math.round((h - 24 - pSize) / 2)) + bob;
+    drawSprite(ctx, 'planet_' + handId, art.sprite, art.palette, ix + Math.round((w - pSize) / 2), pY, pScale);
 
     // Bottom label bar
     ctx.fillStyle = 'rgba(6, 12, 26, 0.72)';
