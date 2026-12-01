@@ -103,6 +103,18 @@
     return vfx;
   }
 
+  function syncSwirlOrientation(vfx, isPortrait) {
+    if (!vfx || !vfx.swirlCanvas || !vfx.swirlCtx) return;
+    const tw = isPortrait ? 108 : 192;
+    const th = isPortrait ? 192 : 108;
+    if (vfx.swirlCanvas.width !== tw || vfx.swirlCanvas.height !== th) {
+      vfx.swirlCanvas.width = tw;
+      vfx.swirlCanvas.height = th;
+      vfx.swirlImg = vfx.swirlCtx.createImageData(tw, th);
+      vfx.swirlDirty = true;
+    }
+  }
+
   function resolveTheme(game) {
     if (!game) return { key: 'title', cols: THEMES.title };
     if (game.state === 'play' && game.blindIdx === 2) {
@@ -468,11 +480,15 @@
 
     // Ambient sparks on fire
     if (vfx.onFire && !reduced && Math.random() < realDt * 18) {
-      const side = Math.random() < 0.5 ? 248 : 936;
+      const PS = PJ.LAYOUT && PJ.LAYOUT.PLAYED_STAGE;
+      const leftX = PS ? PS.x + 8 : 248;
+      const rightX = PS ? PS.x + PS.w - 8 : 936;
+      const baseY = PS ? PS.y + PS.h - 20 : 280;
+      const side = Math.random() < 0.5 ? leftX : rightX;
       pushParticle(vfx, {
         kind: 'pixel',
-        x: side + (Math.random() - 0.5) * 40,
-        y: 280 + Math.random() * 80,
+        x: side + (Math.random() - 0.5) * 32,
+        y: baseY + Math.random() * 60,
         vx: (Math.random() - 0.5) * 28,
         vy: -55 - Math.random() * 60,
         ax: 0,
@@ -667,6 +683,7 @@
     flash,
     bump,
     triggerTransition,
+    syncSwirlOrientation,
     update,
     drawFullViewportBackground,
     drawParticles,

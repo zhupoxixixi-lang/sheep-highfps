@@ -73,6 +73,29 @@
   let layoutInfo = { scale: 1, ox: 0, oy: 0 };
   let safeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
+  function syncOrientation() {
+    if (!L || typeof L.setOrientation !== 'function') return;
+    const pref = (game.settings && game.settings.layoutMode) || 'auto';
+    let targetMode = 'landscape';
+    if (pref === 'portrait') {
+      targetMode = 'portrait';
+    } else if (pref === 'landscape') {
+      targetMode = 'landscape';
+    } else {
+      const availW = Math.max(1, canvas.width - safeInsets.left - safeInsets.right);
+      const availH = Math.max(1, canvas.height - safeInsets.top - safeInsets.bottom);
+      targetMode = availH > availW * 1.05 ? 'portrait' : 'landscape';
+    }
+    if (L.setOrientation(targetMode)) {
+      if (renderer.ui && renderer.ui.drag) cancelDrag(true);
+      if (game.api && typeof game.api.onLayoutChanged === 'function') {
+        game.api.onLayoutChanged();
+      }
+    } else if (game.vfx && PJ.VFX && PJ.VFX.syncSwirlOrientation) {
+      PJ.VFX.syncSwirlOrientation(game.vfx, L.isPortrait());
+    }
+  }
+
   function syncCanvasSize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
@@ -93,6 +116,7 @@
         left: Math.round((parseFloat(cs.paddingLeft) || 0) * dpr)
       };
     }
+    syncOrientation();
   }
 
   window.addEventListener('resize', syncCanvasSize);
@@ -154,23 +178,26 @@
     }
 
     // Hand (play or pack)
-    const cards = game.state === 'pack' && game.packState ? game.packState.hand : game.hand;
+    const isPackHand = game.state === 'pack' && game.packState;
+    const cards = isPackHand ? game.packState.hand : game.hand;
     const n = cards ? cards.length : 0;
-    if (n < 2) return { toIndex: fromIdx, showMarker: false, markerX: 0, markerY: 344, markerH: L.CARD_H };
+    const packCompact = !!(isPackHand && L.isPortrait && L.isPortrait() && game.packState.options && game.packState.options.length >= 4);
+    const baseMarkerY = packCompact ? 714 : L.HAND_AREA.y - 8;
+    if (n < 2) return { toIndex: fromIdx, showMarker: false, markerX: 0, markerY: baseMarkerY, markerH: L.CARD_H };
     const positions = [];
-    for (let i = 0; i < n; i++) positions.push(L.handCardLayout(i, n, false));
+    for (let i = 0; i < n; i++) positions.push(L.handCardLayout(i, n, false, { packCompact }));
     const clampedX = Math.max(L.HAND_AREA.x - 12, Math.min(L.HAND_AREA.x + L.HAND_AREA.w + 12, px));
     let rawPos = 0;
     while (rawPos < n && clampedX > positions[rawPos].cx) rawPos++;
     if (rawPos === fromIdx || rawPos === fromIdx + 1) {
-      return { toIndex: fromIdx, showMarker: false, markerX: 0, markerY: 344, markerH: L.CARD_H };
+      return { toIndex: fromIdx, showMarker: false, markerX: 0, markerY: baseMarkerY, markerH: L.CARD_H };
     }
     const toIndex = rawPos < fromIdx ? rawPos : rawPos - 1;
     let markerX;
     if (rawPos === 0) markerX = positions[0].tx - 7;
     else if (rawPos === n) markerX = positions[n - 1].tx + L.CARD_W + 7;
     else markerX = (positions[rawPos - 1].cx + positions[rawPos].cx) / 2;
-    return { toIndex, showMarker: true, markerX, markerY: 332, markerH: L.CARD_H + 20 };
+    return { toIndex, showMarker: true, markerX, markerY: baseMarkerY, markerH: L.CARD_H + 20 };
   }
 
   // Single-pointer state machine (click / drag / touch long-press preview)
@@ -496,6 +523,7 @@
   });
 
   function frame(ts) {
+    syncOrientation();
     if (!pausedByHidden) {
       const rawDt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
       lastTs = ts;

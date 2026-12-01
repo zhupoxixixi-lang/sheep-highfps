@@ -22,10 +22,14 @@
   function createRenderer() {
     const L = PJ.LAYOUT;
     const P = PJ.PALETTE;
-    const W = L.W;
-    const H = L.H;
+    let W = L.W;
+    let H = L.H;
     let ctx = null;
     if (PJ.FX) PJ.FX.load();
+
+    function isPortrait() {
+      return !!(L.isPortrait && L.isPortrait());
+    }
 
     const ui = {
       hits: [],
@@ -295,11 +299,15 @@
 
     function drawTopControls(game) {
       const TC = L.TOP_CONTROLS;
-      const speedLabel = '速度 x' + game.speed;
-      button(TC.speed.x, TC.speed.y, TC.speed.w, TC.speed.h, speedLabel, {
+      const pot = isPortrait();
+      const onTitle = game.state === 'title';
+      const spRect = pot && onTitle ? { x: 404, y: 26, w: 54, h: 34 } : TC.speed;
+      const auRect = pot && onTitle ? { x: 464, y: 26, w: 54, h: 34 } : TC.audio;
+      const speedLabel = pot ? '×' + game.speed : '速度 x' + game.speed;
+      button(spRect.x, spRect.y, spRect.w, spRect.h, speedLabel, {
         bg: game.speed > 1 ? '#c26d0a' : '#2a3444',
         hoverBg: '#ea8c14',
-        size: 11,
+        size: pot ? 12 : 11,
         pulseKey: 'speed',
         onClick: () => game.api.cycleSpeed(),
         tooltip: {
@@ -310,10 +318,10 @@
 
       const muted = PJ.AUDIO.isMuted();
       const acfg = typeof PJ.AUDIO.getConfig === 'function' ? PJ.AUDIO.getConfig() : null;
-      button(TC.audio.x, TC.audio.y, TC.audio.w, TC.audio.h, muted ? '静音' : '音效', {
+      button(auRect.x, auRect.y, auRect.w, auRect.h, muted ? '静音' : '音效', {
         bg: muted ? '#3f4756' : '#1d5bbf',
         hoverBg: muted ? '#566074' : '#2563eb',
-        size: 11,
+        size: pot ? 12 : 11,
         pulseKey: 'audio',
         onClick: () => PJ.AUDIO.toggleMute(),
         tooltip: {
@@ -327,23 +335,261 @@
         }
       }, game);
 
-      if (game.state !== 'title') {
+      if (!onTitle) {
         button(TC.menu.x, TC.menu.y, TC.menu.w, TC.menu.h, '菜单', {
           bg: game.showMenu ? P.gold : '#2a3444',
           hoverBg: game.showMenu ? '#fde68a' : '#404e64',
           color: game.showMenu ? '#0f172a' : P.textMain,
-          size: 11,
+          size: pot ? 12 : 11,
           pulseKey: 'menu',
           onClick: () => game.api.toggleMenu(),
           tooltip: {
             title: '游戏菜单与音画设置 (Esc)',
-            lines: ['暂停 · 重开 · BGM/音效 · 动效/CRT/花色']
+            lines: ['暂停 · 重开 · 画面布局 · BGM/音效 · 动效/CRT/花色']
           }
         }, game);
       }
     }
 
+    function drawPortraitHud(game) {
+      const R = L.sidebarRects();
+      const info = game.api.getBlindInfo(game.blindIdx);
+      const bumps = game.vfx ? game.vfx.bumps : {};
+      const reduced = !!(game.settings && game.settings.reducedMotion);
+
+      // Top metallic HUD dock
+      ctx.fillStyle = '#121822';
+      ctx.fillRect(0, 0, W, L.SIDEBAR.h);
+      ctx.fillStyle = '#1c2432';
+      ctx.fillRect(2, 2, W - 4, L.SIDEBAR.h - 4);
+      ctx.fillStyle = '#3b4a62';
+      ctx.fillRect(0, L.SIDEBAR.h - 2, W, 2);
+
+      // Row 1: Ante + Stake Chip + Deck + Blind dots + HandTable / Deck quick buttons
+      const anteText = 'Ante ' + game.ante + (game.endless ? ' ∞' : '/8');
+      text(anteText, 12, 13, { size: fitFontSize(anteText, 76, 13, 10, true), color: P.gold, bold: true });
+      if (PJ.ART.drawStakeChip) {
+        PJ.ART.drawStakeChip(ctx, game.stakeId || 'white', 98, 20, 7);
+      }
+      const deckDef = PJ.DATA.DECK_MAP && PJ.DATA.DECK_MAP[game.deckId || 'red'];
+      if (deckDef) {
+        text(deckDef.short, 110, 14, { size: fitFontSize(deckDef.short, 48, 11, 9, true), color: deckDef.accent || P.textSub, bold: true });
+      }
+      for (let b = 0; b < 3; b++) {
+        const dx = 166 + b * 14;
+        const dy = 15;
+        const col = b < game.blindIdx ? P.green : b === game.blindIdx ? (b === 2 ? P.danger : P.gold) : '#334155';
+        ctx.fillStyle = '#090c12';
+        ctx.fillRect(dx - 1, dy - 1, 10, 10);
+        ctx.fillStyle = col;
+        ctx.fillRect(dx, dy, 8, 8);
+      }
+
+      button(R.handBtn.x, R.handBtn.y, R.handBtn.w, R.handBtn.h, '牌型', {
+        bg: '#2c374b',
+        hoverBg: '#3e4e68',
+        size: 12,
+        onClick: () => {
+          game.showDeckOverlay = false;
+          game.showHandTable = !game.showHandTable;
+          PJ.AUDIO.select(true);
+        }
+      }, game);
+
+      button(R.deckBtn.x, R.deckBtn.y, R.deckBtn.w, R.deckBtn.h, '牌组' + game.masterDeck.length, {
+        bg: '#26384d',
+        hoverBg: '#35506e',
+        size: 11,
+        onClick: () => {
+          game.showHandTable = false;
+          game.api.toggleDeckOverlay(game.state === 'play' ? 'remaining' : 'full');
+        }
+      }, game);
+
+      // Row 2 Left: Blind Target & Progress
+      drawPanel(R.blindBox.x, R.blindBox.y, R.blindBox.w, R.blindBox.h, {
+        bg: info.boss ? '#26141d' : P.panelBgAlt,
+        border: info.boss ? (info.chicotSealed ? '#a855f7' : '#e63946') : '#475569'
+      });
+      PJ.ART.drawBlindToken(ctx, info.kind, R.blindBox.x + 6, R.blindBox.y + 8, 2);
+      text(info.name, R.blindBox.x + 40, R.blindBox.y + 6, {
+        size: fitFontSize(info.name, 146, 13, 10, true),
+        color: info.boss ? (info.chicotSealed ? '#d8b4fe' : '#ff758f') : '#93c5fd',
+        bold: true
+      });
+      text(info.chicotSealed ? '已封印' : '$' + info.reward, R.blindBox.x + R.blindBox.w - 8, R.blindBox.y + 7, {
+        size: 11,
+        color: info.chicotSealed ? '#c084fc' : P.gold,
+        align: 'right',
+        bold: true
+      });
+
+      const targetStr = formatNum(game.targetScore);
+      const scoreStr = formatNum(game.displayRoundScore);
+      const reached = game.displayRoundScore >= game.targetScore && game.targetScore > 0;
+      text('目标 ' + targetStr, R.blindBox.x + 40, R.blindBox.y + 26, {
+        size: fitFontSize('目标 ' + targetStr, 118, 12, 10, true),
+        color: P.textSub
+      });
+      text(scoreStr, R.blindBox.x + R.blindBox.w - 8, R.blindBox.y + 25, {
+        size: fitFontSize(scoreStr, 96, 14, 10, true),
+        color: reached ? P.green : P.gold,
+        align: 'right',
+        bold: true
+      });
+
+      const pb = R.progress;
+      const pct = game.targetScore > 0 ? Math.min(1, game.displayRoundScore / game.targetScore) : 0;
+      drawBox(pb.x, pb.y, pb.w, pb.h, '#0c1119', '#334155');
+      const fillW = Math.round((pb.w - 4) * pct);
+      if (fillW > 0) {
+        ctx.fillStyle = pct >= 1 ? '#22c55e' : pct >= 0.72 ? '#f59e0b' : '#38bdf8';
+        ctx.fillRect(pb.x + 2, pb.y + 2, fillW, pb.h - 4);
+      }
+      const pctLabel = Math.min(999, Math.floor((game.targetScore > 0 ? game.displayRoundScore / game.targetScore : 0) * 100)) + '%';
+      text(pctLabel, pb.x + pb.w / 2, pb.y + pb.h / 2, {
+        size: 10,
+        color: '#ffffff',
+        align: 'center',
+        baseline: 'middle',
+        bold: true
+      });
+
+      // Row 2 Right: Hand Name + Chips x Mult
+      const onFire = !!(game.vfx && game.vfx.onFire);
+      drawPanel(R.scoreBox.x, R.scoreBox.y, R.scoreBox.w, R.scoreBox.h, {
+        bg: onFire ? '#2b1815' : P.panelBgAlt,
+        border: onFire ? '#f97316' : '#475569'
+      });
+      if (PJ.FX) PJ.FX.draw(ctx, game, 'sidebar');
+
+      const handTitle = game.displayHandLevel > 0
+        ? game.displayHandName + ' Lv.' + game.displayHandLevel
+        : game.displayHandName;
+      const headerStr = game.displayTotal !== null
+        ? handTitle + ' = ' + formatNum(game.displayTotal)
+        : handTitle;
+      text(headerStr, R.scoreBox.x + R.scoreBox.w / 2, R.scoreBox.y + 5, {
+        size: fitFontSize(headerStr, R.scoreBox.w - 14, 14, 10, true),
+        color: game.displayTotal !== null ? '#fde047' : game.displayHandLevel > 0 ? P.gold : P.textMuted,
+        align: 'center',
+        bold: true
+      });
+
+      const chScale = 1 + (bumps.chips || 0) * 0.14;
+      const chStr = formatNum(game.displayChips);
+      ctx.save();
+      ctx.translate(R.chipsBox.cx, R.chipsBox.cy);
+      ctx.scale(chScale, chScale);
+      drawPanel(-R.chipsBox.w / 2, -R.chipsBox.h / 2, R.chipsBox.w, R.chipsBox.h, { bg: P.chipsBg, border: P.chipsHi, shadow: false });
+      text(chStr, 0, 1, { size: fitFontSize(chStr, R.chipsBox.w - 10, 19, 11, true), color: '#ffffff', align: 'center', baseline: 'middle', bold: true });
+      ctx.restore();
+
+      text('×', R.scoreBox.x + R.scoreBox.w / 2, R.chipsBox.cy, { size: 17, color: onFire ? P.gold : P.textMain, align: 'center', baseline: 'middle', bold: true });
+
+      const muScale = 1 + (bumps.mult || 0) * 0.14;
+      const muStr = Number.isInteger(game.displayMult) ? formatNum(game.displayMult) : game.displayMult.toFixed(1);
+      ctx.save();
+      ctx.translate(R.multBox.cx, R.multBox.cy);
+      ctx.scale(muScale, muScale);
+      drawPanel(-R.multBox.w / 2, -R.multBox.h / 2, R.multBox.w, R.multBox.h, { bg: P.multBg, border: P.multHi, shadow: false });
+      text(muStr, 0, 1, { size: fitFontSize(muStr, R.multBox.w - 10, 19, 11, true), color: '#ffffff', align: 'center', baseline: 'middle', bold: true });
+      ctx.restore();
+
+      // Row 3: Hands | Discards | Money + Interest Pips
+      const lowHands = game.state === 'play' && game.handsLeft === 1;
+      const pulseRed = lowHands && !reduced && Math.sin(game.realTime * 6) > 0;
+      const hScale = 1 + (bumps.hands || 0) * 0.1;
+      ctx.save();
+      ctx.translate(R.handsBox.cx, R.handsBox.cy);
+      ctx.scale(hScale, hScale);
+      drawPanel(-R.handsBox.w / 2, -R.handsBox.h / 2, R.handsBox.w, R.handsBox.h, {
+        bg: lowHands ? '#351923' : '#18283e',
+        border: pulseRed ? '#ff4d6d' : lowHands ? '#ef4444' : '#38bdf8'
+      });
+      text('出牌', -R.handsBox.w / 2 + 12, 1, { size: 13, color: lowHands ? '#fda4af' : '#93c5fd', baseline: 'middle', bold: true });
+      text(String(game.handsLeft), R.handsBox.w / 2 - 14, 1, { size: 22, color: lowHands ? '#ff4d6d' : '#7dd3fc', align: 'right', baseline: 'middle', bold: true });
+      ctx.restore();
+
+      const dScale = 1 + (bumps.discards || 0) * 0.1;
+      ctx.save();
+      ctx.translate(R.discardBox.cx, R.discardBox.cy);
+      ctx.scale(dScale, dScale);
+      drawPanel(-R.discardBox.w / 2, -R.discardBox.h / 2, R.discardBox.w, R.discardBox.h, { bg: '#341a24', border: '#fb7185' });
+      text('弃牌', -R.discardBox.w / 2 + 12, 1, { size: 13, color: '#fecdd3', baseline: 'middle', bold: true });
+      text(String(game.discardsLeft), R.discardBox.w / 2 - 14, 1, { size: 22, color: '#fda4af', align: 'right', baseline: 'middle', bold: true });
+      ctx.restore();
+
+      const mScale = 1 + (bumps.money || 0) * 0.08;
+      const maxInt = game.api.getMaxInterest();
+      const interestCount = Math.min(maxInt, Math.floor(game.money / 5));
+      ctx.save();
+      ctx.translate(R.moneyBox.cx, R.moneyBox.cy);
+      ctx.scale(mScale, mScale);
+      drawPanel(-R.moneyBox.w / 2, -R.moneyBox.h / 2, R.moneyBox.w, R.moneyBox.h, { bg: '#23242e', border: '#f59e0b' });
+      const moneyStr = '$' + formatNum(game.money);
+      text(moneyStr, -R.moneyBox.w / 2 + 10, 1, {
+        size: fitFontSize(moneyStr, 86, 19, 13, true),
+        color: P.gold,
+        baseline: 'middle',
+        bold: true
+      });
+      if (maxInt > 10) {
+        // 2x10 pips neatly inside right side of moneyBox
+        const perRow = 10;
+        for (let ip = 0; ip < maxInt; ip++) {
+          const row = Math.floor(ip / perRow);
+          const col = ip % perRow;
+          const px = -24 + col * 14;
+          const py = -8 + row * 9;
+          ctx.fillStyle = '#090c12';
+          ctx.fillRect(px - 1, py - 1, 10, 7);
+          ctx.fillStyle = ip < interestCount ? '#ffd166' : '#334155';
+          ctx.fillRect(px, py, 8, 5);
+        }
+      } else {
+        const pipStep = maxInt > 5 ? 14 : 20;
+        const pipW = maxInt > 5 ? 10 : 14;
+        const startPipX = maxInt > 5 ? -24 : 12;
+        for (let ip = 0; ip < maxInt; ip++) {
+          const px = startPipX + ip * pipStep;
+          const py = -4;
+          ctx.fillStyle = '#090c12';
+          ctx.fillRect(px - 1, py - 1, pipW, 10);
+          ctx.fillStyle = ip < interestCount ? '#ffd166' : '#334155';
+          ctx.fillRect(px, py, pipW - 2, 8);
+        }
+      }
+      ctx.restore();
+
+      // Row 4: Slim Boss Effect or Run Stats Strip (fixed height 20px)
+      if (info.boss) {
+        drawBox(R.infoBox.x, R.infoBox.y, R.infoBox.w, R.infoBox.h, info.chicotSealed ? '#1f1230' : '#2b121b', info.chicotSealed ? '#a855f7' : '#e63946');
+        const bText = (info.chicotSealed ? '奇科已封印: ' : 'Boss 效果: ') + info.boss.desc;
+        text(bText, R.infoBox.x + R.infoBox.w / 2, R.infoBox.y + R.infoBox.h / 2, {
+          size: fitFontSize(bText, R.infoBox.w - 16, 11, 9, true),
+          color: info.chicotSealed ? '#d8b4fe' : '#fda4af',
+          align: 'center',
+          baseline: 'middle',
+          bold: true
+        });
+      } else {
+        drawBox(R.infoBox.x, R.infoBox.y, R.infoBox.w, R.infoBox.h, '#111824', '#334155');
+        const statTxt = '最高单手: ' + formatNum(game.bestHand) + '   ·   累计出牌: ' + game.handsPlayedTotal + ' 手   ·   利息上限: $' + maxInt;
+        text(statTxt, R.infoBox.x + R.infoBox.w / 2, R.infoBox.y + R.infoBox.h / 2, {
+          size: 11,
+          color: P.textSub,
+          align: 'center',
+          baseline: 'middle'
+        });
+      }
+    }
+
     function drawSidebar(game) {
+      if (isPortrait()) {
+        drawPortraitHud(game);
+        return;
+      }
       const R = L.sidebarRects();
       const info = game.api.getBlindInfo(game.blindIdx);
       const bumps = game.vfx ? game.vfx.bumps : {};
@@ -1101,28 +1347,31 @@
     function drawTitle(game) {
       const reduced = !!(game.settings && game.settings.reducedMotion);
       const t = game.realTime;
+      const pot = isPortrait();
 
       ctx.strokeStyle = 'rgba(255, 209, 102, 0.22)';
       ctx.lineWidth = 2;
-      ctx.strokeRect(20, 20, W - 40, H - 40);
+      ctx.strokeRect(pot ? 14 : 20, pot ? 14 : 20, W - (pot ? 28 : 40), H - (pot ? 28 : 40));
 
+      const topY = pot ? 26 : 28;
+      const topH = pot ? 34 : 30;
       if (typeof window !== 'undefined' && window.PJ_HUB_URL) {
-        button(32, 28, 86, 30, '‹ 大厅', {
+        button(pot ? 22 : 32, topY, pot ? 84 : 86, topH, '‹ 大厅', {
           bg: '#243044',
           hoverBg: '#364763',
-          size: 13,
+          size: pot ? 14 : 13,
           onClick: () => { window.location.href = window.PJ_HUB_URL; },
           tooltip: { title: '返回小游戏厅', lines: ['回到大厅选择其他小游戏'] }
         }, game);
       }
 
       const prog = PJ.PROFILE ? PJ.PROFILE.getDiscoveryProgress(game._profileStorage || game._storage) : null;
-      const colX = typeof window !== 'undefined' && window.PJ_HUB_URL ? 126 : 32;
-      button(colX, 28, 138, 30, '图鉴与生涯' + (prog ? ' ' + prog.pct + '%' : ''), {
+      const colX = typeof window !== 'undefined' && window.PJ_HUB_URL ? (pot ? 112 : 126) : (pot ? 22 : 32);
+      button(colX, topY, pot ? 156 : 138, topH, '图鉴与生涯' + (prog ? ' ' + prog.pct + '%' : ''), {
         bg: '#2e1065',
         hoverBg: '#4c1d95',
         border: '#c084fc',
-        size: 12,
+        size: pot ? 13 : 12,
         onClick: () => {
           PJ.AUDIO.unlock();
           game.api.toggleCollection(true);
@@ -1139,11 +1388,11 @@
       const showcaseEd = ['foil', null, null, 'holo', 'poly'];
       for (let i = 0; i < showcase.length; i++) {
         const norm = (i - 2) / 2;
-        const cx = W / 2 + norm * 230;
+        const cx = W / 2 + norm * (pot ? 174 : 230);
         const bob = reduced ? 0 : Math.sin(t * 1.8 + i * 1.1) * 6;
-        const cy = 128 + Math.abs(norm) * 20 + bob;
-        const rot = norm * 0.16 + (reduced ? 0 : Math.sin(t * 1.2 + i) * 0.025);
-        const sc = i === 2 ? 1.16 : 1.0;
+        const cy = (pot ? 190 : 128) + Math.abs(norm) * (pot ? 26 : 20) + bob;
+        const rot = norm * (pot ? 0.18 : 0.16) + (reduced ? 0 : Math.sin(t * 1.2 + i) * 0.025);
+        const sc = i === 2 ? 1.16 : pot ? 0.96 : 1.0;
 
         ctx.save();
         ctx.translate(cx, cy);
@@ -1158,14 +1407,21 @@
         ctx.restore();
       }
 
-      const titleY = 236;
-      text('像素小丑牌', W / 2 + 4, titleY + 4, { size: 46, color: '#4c1125', align: 'center', bold: true, shadow: false });
-      text('像素小丑牌', W / 2, titleY, { size: 46, color: P.gold, align: 'center', bold: true, shadowColor: '#090c12', shadowOffset: 3 });
+      const titleY = pot ? 318 : 236;
+      const titleSz = pot ? 52 : 46;
+      text('像素小丑牌', W / 2 + 4, titleY + 4, { size: titleSz, color: '#4c1125', align: 'center', bold: true, shadow: false });
+      text('像素小丑牌', W / 2, titleY, { size: titleSz, color: P.gold, align: 'center', bold: true, shadowColor: '#090c12', shadowOffset: 3 });
 
-      drawPanel(W / 2 - 110, 294, 220, 28, { bg: 'rgba(18, 26, 40, 0.88)', border: '#38bdf8', shadow: false });
-      text('PIXEL JOKER · FULL BUILD', W / 2, 308, { size: 13, color: '#7dd3fc', align: 'center', baseline: 'middle', bold: true });
+      const badgeY = pot ? 388 : 294;
+      drawPanel(W / 2 - (pot ? 128 : 110), badgeY, pot ? 256 : 220, pot ? 32 : 28, { bg: 'rgba(18, 26, 40, 0.88)', border: '#38bdf8', shadow: false });
+      text('PIXEL JOKER · FULL BUILD', W / 2, badgeY + (pot ? 16 : 14), { size: pot ? 14 : 13, color: '#7dd3fc', align: 'center', baseline: 'middle', bold: true });
 
-      text('62 张小丑 · 8 套起始牌组 · 6 级筹码难度 · 种子局与图鉴', W / 2, 338, { size: 15, color: '#e2e8f0', align: 'center' });
+      if (pot) {
+        text('62 张特色/传奇小丑 · 8 套起始牌组', W / 2, 442, { size: 16, color: '#e2e8f0', align: 'center', bold: true });
+        text('6 级筹码难度 · 确定性种子局 · 生涯图鉴', W / 2, 468, { size: 15, color: '#cbd5e1', align: 'center' });
+      } else {
+        text('62 张小丑 · 8 套起始牌组 · 6 级筹码难度 · 种子局与图鉴', W / 2, 338, { size: 15, color: '#e2e8f0', align: 'center' });
+      }
 
       const summary = game.api.getSavedSummary ? game.api.getSavedSummary() : null;
       const tb = L.titleButtons(!!summary);
@@ -1178,9 +1434,9 @@
           bg: '#15803d',
           hoverBg: '#16a34a',
           border: P.gold,
-          size: 19,
+          size: pot ? 22 : 19,
           bold: true,
-          hotkey: 'Enter',
+          hotkey: pot ? null : 'Enter',
           onClick: () => {
             PJ.AUDIO.unlock();
             game.api.resumeSavedRun();
@@ -1196,8 +1452,8 @@
         }, game);
 
         const subText = dShort + '·' + sShort + ' · Ante ' + summary.ante + (summary.endless ? '(无尽)' : '/8') + ' · $' + summary.money;
-        text(subText, tb.resume.x + tb.resume.w / 2, tb.resume.y + tb.resume.h + 8, {
-          size: 11,
+        text(subText, tb.resume.x + tb.resume.w / 2, tb.resume.y + tb.resume.h + (pot ? 12 : 8), {
+          size: pot ? 14 : 11,
           color: '#86efac',
           align: 'center',
           bold: true
@@ -1207,7 +1463,7 @@
           bg: '#1d5bbf',
           hoverBg: '#2563eb',
           border: '#60a5fa',
-          size: 17,
+          size: pot ? 19 : 17,
           bold: true,
           onClick: () => {
             PJ.AUDIO.unlock();
@@ -1223,9 +1479,9 @@
           bg: '#1d5bbf',
           hoverBg: '#2563eb',
           border: P.gold,
-          size: 20,
+          size: pot ? 24 : 20,
           bold: true,
-          hotkey: 'Enter',
+          hotkey: pot ? null : 'Enter',
           onClick: () => {
             PJ.AUDIO.unlock();
             game.api.openRunSetup(true);
@@ -1233,16 +1489,157 @@
         }, game);
       }
 
-      text('快捷键：Enter 开始/出牌 · 1-8 选牌 · 拖拽换位 · D 弃牌 · F 变速 · M 静音 · Esc 菜单', W / 2, 478, {
-        size: 12,
-        color: P.textMuted,
-        align: 'center'
-      });
+      if (pot) {
+        text('轻点选牌 · 拖拽换位 · 长按卡牌查看详情', W / 2, 868, {
+          size: 13,
+          color: P.textMuted,
+          align: 'center'
+        });
+      } else {
+        text('快捷键：Enter 开始/出牌 · 1-8 选牌 · 拖拽换位 · D 弃牌 · F 变速 · M 静音 · Esc 菜单', W / 2, 478, {
+          size: 12,
+          color: P.textMuted,
+          align: 'center'
+        });
+      }
     }
 
     function drawBlindSelect(game) {
       const D = PJ.DATA;
       const reduced = !!(game.settings && game.settings.reducedMotion);
+      const pot = isPortrait();
+
+      if (pot) {
+        text('选择盲注 — Ante ' + game.ante + (game.endless ? ' (无尽)' : ' / 8'), 14, 396, {
+          size: 17,
+          color: P.gold,
+          bold: true
+        });
+        if (game.activeTags.length > 0) {
+          text('标签:', 332, 399, { size: 12, color: P.textMuted });
+          for (let t = 0; t < Math.min(4, game.activeTags.length); t++) {
+            const tid = game.activeTags[t];
+            const tDef = D.SKIP_TAG_MAP && D.SKIP_TAG_MAP[tid];
+            const tx = 372 + t * 38;
+            if (tDef) {
+              PJ.ART.drawSkipTagBadge(ctx, tid, tx, 394, 2);
+              addHit(tx, 394, 24, 24, () => {}, true, { title: tDef.name, lines: [tDef.desc] });
+            }
+          }
+        }
+
+        for (let i = 0; i < 3; i++) {
+          const info = game.api.getBlindInfo(i);
+          const rect = L.blindCardRect(i);
+          const isCurrent = i === game.blindIdx;
+          const isPassed = i < game.blindIdx;
+          const isBoss = i === 2;
+          const by = rect.y;
+
+          drawPanel(rect.x, by, rect.w, rect.h, {
+            bg: isCurrent ? (isBoss ? '#2c1420' : '#222d3f') : '#151b26',
+            border: isCurrent ? (isBoss ? '#ff4d6d' : P.gold) : isPassed ? '#2c3648' : '#3d4a5f'
+          });
+
+          const bannerBg = isPassed ? '#262e3d' : isBoss ? '#991b1b' : i === 1 ? '#b45309' : '#1d4ed8';
+          ctx.fillStyle = bannerBg;
+          ctx.fillRect(rect.x + 4, by + 4, 304, 28);
+          text(info.name, rect.x + 14, by + 18, {
+            size: fitFontSize(info.name, 200, 15, 12, true),
+            color: isPassed ? '#94a3b8' : '#ffffff',
+            baseline: 'middle',
+            bold: true
+          });
+          text('奖励 $' + info.reward, rect.x + 298, by + 18, {
+            size: 13,
+            color: isPassed ? '#94a3b8' : '#fde047',
+            align: 'right',
+            baseline: 'middle',
+            bold: true
+          });
+
+          ctx.save();
+          if (isPassed) ctx.globalAlpha = 0.45;
+          PJ.ART.drawBlindToken(ctx, info.kind, rect.x + 14, by + 44, 3);
+          ctx.restore();
+
+          text('目标分数', rect.x + 68, by + 40, { size: 12, color: isPassed ? '#64748b' : P.textMuted });
+          const tStr = formatNum(info.target);
+          text(tStr, rect.x + 68, by + 56, {
+            size: fitFontSize(tStr, 232, 23, 15, true),
+            color: isPassed ? '#64748b' : P.gold,
+            bold: true
+          });
+
+          const descStr = info.boss
+            ? (info.chicotSealed ? '★ 奇科已封印此 Boss 效果' : info.boss.desc)
+            : (i === 0 ? '热身底注 · 标准规则' : '进阶底注 · 目标提升 1.5×');
+          const dLines = wrapText(descStr, 238, 12, false);
+          for (let li = 0; li < Math.min(2, dLines.length); li++) {
+            text(dLines[li], rect.x + 68, by + 94 + li * 16, {
+              size: 12,
+              color: isPassed ? '#64748b' : info.boss ? (info.chicotSealed ? '#d8b4fe' : '#fda4af') : P.textSub
+            });
+          }
+
+          const ax = rect.x + 322;
+          const aw = 182;
+          if (isCurrent) {
+            const hasSkip = !isBoss && info.skipTag && D.SKIP_TAG_MAP && D.SKIP_TAG_MAP[info.skipTag];
+            button(ax, by + (hasSkip ? 22 : 46), aw, 50, isBoss ? '挑战 Boss' : '开始挑战', {
+              bg: isBoss ? '#c92a42' : '#1d5bbf',
+              hoverBg: isBoss ? '#ef4444' : '#2563eb',
+              border: P.gold,
+              size: 16,
+              bold: true,
+              onClick: () => game.api.startBlind(i)
+            }, game);
+            if (hasSkip) {
+              const tag = D.SKIP_TAG_MAP[info.skipTag];
+              button(ax, by + 84, aw, 44, '跳过 → ' + tag.name, {
+                bg: '#2b1e3e',
+                hoverBg: '#3f2b5c',
+                border: tag.color,
+                color: '#f8fafc',
+                size: 13,
+                onClick: () => game.api.skipBlind(i),
+                tooltip: {
+                  title: '跳过盲注 · 获得 ' + tag.name,
+                  lines: [tag.desc, '跳过本盲注不会进入商店']
+                }
+              }, game);
+            }
+          } else if (isPassed) {
+            const wasSkipped = !!(game.skippedBlinds && game.skippedBlinds[i]);
+            ctx.save();
+            ctx.translate(ax + aw / 2, by + rect.h / 2);
+            ctx.rotate(-0.1);
+            drawPanel(-58, -18, 116, 36, {
+              bg: wasSkipped ? '#2b2012' : '#16261e',
+              border: wasSkipped ? '#f59e0b' : '#4ade80',
+              shadow: false
+            });
+            text(wasSkipped ? '已跳过' : '已击败', 0, 1, {
+              size: 15,
+              color: wasSkipped ? '#fcd34d' : '#4ade80',
+              align: 'center',
+              baseline: 'middle',
+              bold: true
+            });
+            ctx.restore();
+          } else {
+            if (!isBoss && info.skipTag && D.SKIP_TAG_MAP && D.SKIP_TAG_MAP[info.skipTag]) {
+              const tag = D.SKIP_TAG_MAP[info.skipTag];
+              PJ.ART.drawSkipTagBadge(ctx, tag.id, ax + 18, by + 58, 2);
+              text('可跳: ' + tag.short, ax + 50, by + 70, { size: 13, color: '#94a3b8', baseline: 'middle' });
+            } else {
+              text('待解锁', ax + aw / 2, by + rect.h / 2, { size: 15, color: '#64748b', align: 'center', baseline: 'middle', bold: true });
+            }
+          }
+        }
+        return;
+      }
+
       const tc = L.tableCenter();
 
       text('选择盲注 — Ante ' + game.ante + (game.endless ? ' (无尽)' : ' / 8'), 250, 148, {
@@ -1419,6 +1816,44 @@
     function drawDeckStack(game) {
       const dp = L.deckPos();
       const modalOpen = isAnyModalOpen(game);
+      if (isPortrait()) {
+        const hov = !modalOpen && isHoveredRect(dp.x, dp.y, dp.w, dp.h);
+        drawPanel(dp.x, dp.y, dp.w, dp.h, {
+          bg: hov ? 'rgba(30, 46, 68, 0.9)' : 'rgba(15, 22, 34, 0.84)',
+          border: hov ? P.gold : '#3b4a62'
+        });
+        const inPlay = game.state === 'play';
+        const layers = inPlay ? (game.deck.length === 0 ? 0 : Math.min(3, Math.max(1, Math.ceil(game.deck.length / 16)))) : 3;
+        const bx = dp.x + 12;
+        const by = dp.y + 13;
+        if (layers === 0) {
+          drawPanel(bx, by, 42, 58, { bg: 'rgba(10, 15, 24, 0.5)', border: '#334155', shadow: false });
+          text('空', bx + 21, by + 29, { size: 13, color: '#64748b', align: 'center', baseline: 'middle' });
+        } else {
+          for (let i = 0; i < layers; i++) {
+            PJ.ART.drawCardBack(ctx, bx + i * 2, by - i * 2, 42, 58);
+          }
+        }
+        const tx = dp.x + 64;
+        text(inPlay ? '剩余牌库' : '完整牌组', tx, dp.y + 14, { size: 11, color: P.textMuted, bold: true });
+        const cntStr = inPlay ? game.deck.length + '/' + game.masterDeck.length : game.masterDeck.length + ' 张';
+        text(cntStr, tx, dp.y + 34, { size: 15, color: hov ? P.gold : P.textMain, bold: true });
+        text('点击查看', tx, dp.y + 58, { size: 10, color: '#7dd3fc' });
+        addHit(
+          dp.x,
+          dp.y,
+          dp.w,
+          dp.h,
+          () => game.api.toggleDeckOverlay(inPlay ? 'remaining' : 'full'),
+          true,
+          {
+            title: inPlay ? '剩余牌库 (' + game.deck.length + '/' + game.masterDeck.length + ')' : '完整牌组 (' + game.masterDeck.length + '张)',
+            lines: ['点击查看花色、点数与增强分布']
+          }
+        );
+        return;
+      }
+
       const hov = !modalOpen && isHoveredRect(dp.x - 4, dp.y - 12, dp.w + 8, dp.h + 44);
       const layers = game.deck.length === 0 ? 0 : Math.min(6, Math.max(1, Math.ceil(game.deck.length / 9)));
 
@@ -1636,10 +2071,12 @@
         });
       }
 
-      const statusY = 312;
+      const pot = isPortrait();
+      const statusY = pot ? 556 : 312;
       if (game.phase === 'busy' && game.pendingOutcome) {
         drawPanel(PS.x + PS.w / 2 - 96, statusY - 12, 192, 24, { bg: 'rgba(15, 23, 42, 0.85)', border: '#64748b', shadow: false });
-        text('按 Space 跳过计分动画', PS.x + PS.w / 2, statusY, { size: 12, color: P.textSub, align: 'center', baseline: 'middle' });
+        text(pot ? '轻点牌桌跳过计分动画' : '按 Space 跳过计分动画', PS.x + PS.w / 2, statusY, { size: 12, color: P.textSub, align: 'center', baseline: 'middle' });
+        addHit(PS.x, PS.y, PS.w, PS.h + 44, () => game.api.skipScoring(), true);
       } else if (boss && boss.exactFive) {
         const ok = game.selectedIds.size === 5;
         drawPanel(PS.x + PS.w / 2 - 140, statusY - 12, 280, 24, {
@@ -1656,24 +2093,38 @@
         });
       } else if (game.selectedIds.size > 0) {
         if (!isDeathPreviewActive(game, game.selectedIds)) {
-          text('已选 ' + game.selectedIds.size + ' 张 · 可出牌/弃牌，或点右上角消耗品改造手牌', PS.x + PS.w / 2, statusY, {
-            size: 12,
-            color: P.gold,
-            align: 'center',
-            baseline: 'middle'
-          });
+          text(
+            pot
+              ? '已选 ' + game.selectedIds.size + ' 张 · 点击下方出牌/弃牌，或点上方消耗品'
+              : '已选 ' + game.selectedIds.size + ' 张 · 可出牌/弃牌，或点右上角消耗品改造手牌',
+            PS.x + PS.w / 2,
+            statusY,
+            {
+              size: pot ? 13 : 12,
+              color: P.gold,
+              align: 'center',
+              baseline: 'middle'
+            }
+          );
         }
       } else if (game.hand.length > 0) {
-        text('左键/1-8 选牌 · 拖拽可理牌 · 长按看详情 · 右键取消', PS.x + PS.w / 2, statusY, {
-          size: 12,
-          color: '#bae6fd',
-          align: 'center',
-          baseline: 'middle'
-        });
+        text(
+          pot
+            ? '轻点选牌 · 拖拽可理牌 · 长按看卡牌详情'
+            : '左键/1-8 选牌 · 拖拽可理牌 · 长按看详情 · 右键取消',
+          PS.x + PS.w / 2,
+          statusY,
+          {
+            size: pot ? 13 : 12,
+            color: '#bae6fd',
+            align: 'center',
+            baseline: 'middle'
+          }
+        );
       }
 
       drawInteractiveHand(game, game.hand, game.selectedIds, boss, true);
-      drawDeckStack(game);
+      if (!pot) drawDeckStack(game);
 
       const B = L.playButtons();
       const canPlay = game.api.canPlaySelected();
@@ -1684,9 +2135,9 @@
         bg: '#1d5bbf',
         hoverBg: '#2563eb',
         enabled: canPlay,
-        size: 16,
+        size: pot ? 22 : 16,
         bold: true,
-        hotkey: 'Enter',
+        hotkey: pot ? null : 'Enter',
         pulseKey: 'play',
         onClick: () => game.api.playSelected(),
         tooltip: boss && boss.exactFive && game.selectedIds.size !== 5 ? { title: '通灵 Boss 限制', lines: ['必须正好选中 5 张牌才能出牌'] } : null
@@ -1698,7 +2149,7 @@
         active: game.sortMode === 'rank',
         activeBg: '#334e70',
         enabled: !busy,
-        size: 13,
+        size: pot ? 15 : 13,
         onClick: () => { game.api.sortHand('rank'); PJ.AUDIO.select(true); }
       }, game);
 
@@ -1708,17 +2159,27 @@
         active: game.sortMode === 'suit',
         activeBg: '#334e70',
         enabled: !busy,
-        size: 13,
+        size: pot ? 15 : 13,
         onClick: () => { game.api.sortHand('suit'); PJ.AUDIO.select(true); }
       }, game);
+
+      if (B.clearSel) {
+        button(B.clearSel.x, B.clearSel.y, B.clearSel.w, B.clearSel.h, '取消选牌', {
+          bg: '#334155',
+          hoverBg: '#475569',
+          enabled: !busy && game.selectedIds.size > 0,
+          size: 15,
+          onClick: () => game.api.clearSelection()
+        }, game);
+      }
 
       button(B.discard.x, B.discard.y, B.discard.w, B.discard.h, '弃牌', {
         bg: '#b91c1c',
         hoverBg: '#dc2626',
         enabled: canDiscard,
-        size: 16,
+        size: pot ? 22 : 16,
         bold: true,
-        hotkey: 'D',
+        hotkey: pot ? null : 'D',
         pulseKey: 'discard',
         onClick: () => game.api.discardSelected()
       }, game);
@@ -1744,9 +2205,10 @@
         const slideX = Math.round((1 - a) * 14);
         text(label, CP.x + 36 - slideX, y, { size: 14, color: P.textSub });
         const dots = Math.min(10, count);
+        const dotBaseX = isPortrait() ? CP.x + 256 : CP.x + 286;
         for (let d = 0; d < dots; d++) {
           ctx.fillStyle = unitColor;
-          ctx.fillRect(CP.x + 286 + d * 11, y + 4, 8, 8);
+          ctx.fillRect(dotBaseX + d * 11, y + 4, 8, 8);
         }
         text('$' + amount, CP.x + CP.w - 36 + slideX, y, { size: 16, color: P.gold, align: 'right', bold: true });
         ctx.restore();
@@ -1784,7 +2246,7 @@
         border: P.gold,
         size: 17,
         bold: true,
-        hotkey: 'Enter',
+        hotkey: isPortrait() ? null : 'Enter',
         onClick: () => game.api.claimCashout()
       }, game);
     }
@@ -1798,30 +2260,32 @@
 
       drawPanel(SP.x, SP.y, SP.w, SP.h, { bg: 'rgba(15, 22, 36, 0.94)', border: '#475569' });
 
+      const pot = isPortrait();
       // Header Row
       const flicker = reduced ? 1 : 0.88 + 0.12 * Math.sin(game.realTime * 6);
-      drawPanel(SP.x + 12, SP.y + 8, 168, 28, { bg: '#231338', border: P.gold, shadow: false });
+      drawPanel(SP.x + 10, SP.y + 8, pot ? 142 : 168, 28, { bg: '#231338', border: P.gold, shadow: false });
       ctx.save();
       ctx.globalAlpha = flicker;
-      text('★ 商店 SHOP ★', SP.x + 96, SP.y + 22, { size: 14, color: P.gold, align: 'center', baseline: 'middle', bold: true });
+      text(pot ? '★ 商店 ★' : '★ 商店 SHOP ★', SP.x + (pot ? 81 : 96), SP.y + 22, { size: 14, color: P.gold, align: 'center', baseline: 'middle', bold: true });
       ctx.restore();
 
       if (game.vouchers.has('liquidation') || game.vouchers.has('clearance')) {
         const isHalf = game.vouchers.has('liquidation');
-        drawBox(SP.x + 188, SP.y + 11, 76, 22, isHalf ? '#450a0a' : '#14532d', isHalf ? '#fb7185' : '#4ade80');
-        text(isHalf ? '全场 5 折' : '全场 75 折', SP.x + 226, SP.y + 22, { size: 11, color: isHalf ? '#fecdd3' : '#86efac', align: 'center', baseline: 'middle', bold: true });
+        const bx = pot ? SP.x + 160 : SP.x + 188;
+        drawBox(bx, SP.y + 11, 76, 22, isHalf ? '#450a0a' : '#14532d', isHalf ? '#fb7185' : '#4ade80');
+        text(isHalf ? '全场 5 折' : '全场 75 折', bx + 38, SP.y + 22, { size: 11, color: isHalf ? '#fecdd3' : '#86efac', align: 'center', baseline: 'middle', bold: true });
       }
 
-      // Place wallet indicator center-left so right-side Consumables action bar never obscures it
-      text('持有资金  $' + formatNum(game.money), SP.x + 360, SP.y + 22, {
+      // Wallet indicator
+      text('持有资金  $' + formatNum(game.money), pot ? SP.x + SP.w - 14 : SP.x + 360, SP.y + 22, {
         size: 15,
         color: P.green,
-        align: 'center',
+        align: pot ? 'right' : 'center',
         baseline: 'middle',
         bold: true
       });
 
-      // TOP SHELF: 2, 3, or 4 Main Shop Items (Joker / Tarot / Spectral / Planet)
+      // TOP SHELF: 2, 3, or 4 Main Shop Items (Landscape horizontal; Portrait 2x2 grid!)
       const totalItems = game.shopItems.length;
       for (let i = 0; i < totalItems; i++) {
         const item = game.shopItems[i];
@@ -1840,12 +2304,12 @@
           continue;
         }
 
-        const hovCard = !modalOpen && isHoveredRect(sr.x, sr.y, sr.w, sr.h - 40);
-        const cardW = totalItems >= 4 ? 54 : totalItems >= 3 ? 68 : 74;
-        const cardH = totalItems >= 4 ? 76 : totalItems >= 3 ? 92 : 100;
-        const padL = totalItems >= 4 ? 7 : 10;
+        const hovCard = !modalOpen && isHoveredRect(sr.x, sr.y, sr.w, sr.h - 38);
+        const cardW = pot ? (totalItems > 2 ? 56 : 66) : (totalItems >= 4 ? 54 : totalItems >= 3 ? 68 : 74);
+        const cardH = pot ? (totalItems > 2 ? 76 : 90) : (totalItems >= 4 ? 76 : totalItems >= 3 ? 92 : 100);
+        const padL = pot ? (totalItems > 2 ? 7 : 8) : (totalItems >= 4 ? 7 : 10);
         const cx = sr.x + padL + cardW / 2;
-        const cy = sr.y + 10 + cardH / 2;
+        const cy = sr.y + (pot && totalItems > 2 ? 8 : 10) + cardH / 2;
 
         ctx.save();
         ctx.translate(cx, cy + (hovCard ? -2 : 0));
@@ -1870,10 +2334,11 @@
         ctx.restore();
 
         // Right-column details
-        const infoX = sr.x + padL + cardW + (totalItems >= 4 ? 7 : 10);
-        const infoW = sr.w - (cardW + padL * 2 + (totalItems >= 4 ? 7 : 10));
-        text(def.name, infoX, sr.y + 10, {
-          size: fitFontSize(def.name, infoW, totalItems >= 4 ? 12 : 14, 10, true),
+        const infoGap = pot ? (totalItems > 2 ? 7 : 8) : (totalItems >= 4 ? 7 : 10);
+        const infoX = sr.x + padL + cardW + infoGap;
+        const infoW = sr.w - (cardW + padL + infoGap + (pot && totalItems > 2 ? 5 : padL));
+        text(def.name, infoX, sr.y + (pot && totalItems > 2 ? 8 : 10), {
+          size: fitFontSize(def.name, infoW, pot ? 14 : (totalItems >= 4 ? 12 : 14), 11, true),
           color: P.textMain,
           bold: true
         });
@@ -1882,16 +2347,17 @@
         if (isJoker && item.edition && D.EDITIONS[item.edition]) {
           subLabel += ' · ' + D.EDITIONS[item.edition].name;
         }
-        text(subLabel, infoX, sr.y + 27, {
+        text(subLabel, infoX, sr.y + (pot && totalItems > 2 ? 25 : 27), {
           size: fitFontSize(subLabel, infoW, 11, 9, true),
           color: borderCol,
           bold: true
         });
 
-        const descSize = totalItems >= 4 ? 10 : 11;
+        const descSize = pot ? 11 : (totalItems >= 4 ? 10 : 11);
         const descLines = wrapText(def.desc, infoW, descSize, false);
-        for (let li = 0; li < Math.min(3, descLines.length); li++) {
-          text(descLines[li], infoX, sr.y + 44 + li * (descSize + 4), { size: descSize, color: P.textSub });
+        const maxDescLines = pot && totalItems > 2 ? 3 : 3;
+        for (let li = 0; li < Math.min(maxDescLines, descLines.length); li++) {
+          text(descLines[li], infoX, sr.y + (pot && totalItems > 2 ? 41 : 44) + li * (descSize + 4), { size: descSize, color: P.textSub });
         }
 
         // Buy button along bottom
@@ -1912,28 +2378,29 @@
         }
         itemTipLines.push(item.free ? '标签免费赠送!' : '价格: $' + item.cost);
 
-        button(sr.x + 8, sr.y + sr.h - 36, sr.w - 16, 28, btnLabel, {
+        const btnH = pot && totalItems > 2 ? 26 : 28;
+        button(sr.x + 8, sr.y + sr.h - btnH - 7, sr.w - 16, btnH, btnLabel, {
           bg: item.free ? '#15803d' : isSpectral ? '#0891b2' : isTarot ? '#7c3aed' : item.kind === 'planet' ? '#0e7490' : '#1d5bbf',
           hoverBg: item.free ? '#16a34a' : isSpectral ? '#06b6d4' : isTarot ? '#8b5cf6' : item.kind === 'planet' ? '#0891b2' : '#2563eb',
           enabled: canBuy,
-          size: totalItems >= 4 ? 12 : 13,
+          size: pot ? 13 : (totalItems >= 4 ? 12 : 13),
           onClick: () => game.api.buyShopItem(i),
           tooltip: { title: def.name, lines: itemTipLines }
         }, game);
 
-        addHit(sr.x, sr.y, sr.w, sr.h - 40, () => {}, true, {
+        addHit(sr.x, sr.y, sr.w, sr.h - btnH - 10, () => {}, true, {
           title: def.name + (isJoker && item.edition ? ' [' + D.EDITIONS[item.edition].name + ']' : ''),
           lines: itemTipLines
         });
       }
 
-      // BOTTOM SHELF: Left Controls | Center Ante Voucher | Right 2 Booster Packs
+      // BOTTOM SHELF: Controls | Ante Voucher | 2 Booster Packs
       const SC = L.shopControlsRects();
       button(SC.reroll.x, SC.reroll.y, SC.reroll.w, SC.reroll.h, '刷新货架  $' + game.rerollCost, {
         bg: '#c26d0a',
         hoverBg: '#ea8c14',
         enabled: game.money >= game.rerollCost,
-        size: 14,
+        size: pot ? 15 : 14,
         bold: true,
         onClick: () => game.api.rerollShop()
       }, game);
@@ -1942,7 +2409,7 @@
         bg: '#15803d',
         hoverBg: '#16a34a',
         border: P.gold,
-        size: 16,
+        size: pot ? 18 : 16,
         bold: true,
         onClick: () => game.api.leaveShop()
       }, game);
@@ -1958,7 +2425,7 @@
       const tList = (game.activeTags || [])
         .map((id) => D.SKIP_TAG_MAP && D.SKIP_TAG_MAP[id] ? D.SKIP_TAG_MAP[id].name : null)
         .filter(Boolean);
-      text('优惠券: ' + vList.length + '  ·  标签: ' + tList.length, SC.tagsStrip.x + SC.tagsStrip.w / 2, SC.tagsStrip.y + 18, {
+      text('优惠券: ' + vList.length + '  ·  标签: ' + tList.length, SC.tagsStrip.x + SC.tagsStrip.w / 2, SC.tagsStrip.y + SC.tagsStrip.h / 2, {
         size: 11,
         color: P.textSub,
         align: 'center',
@@ -1972,22 +2439,24 @@
         ]
       });
 
-      // Center Ante Voucher Booth
+      // Ante Voucher Booth
       const vr = L.shopVoucherRect();
       const sv = game.shopVoucher;
       drawPanel(vr.x, vr.y, vr.w, vr.h, { bg: !sv || sv.sold ? '#141923' : '#261d14', border: !sv || sv.sold ? '#2a3342' : '#f59e0b' });
-      text('本底注优惠券', vr.cx, vr.y + 6, { size: 10, color: '#fcd34d', align: 'center', bold: true });
+      text('本底注优惠券', vr.cx, vr.y + 5, { size: 10, color: '#fcd34d', align: 'center', bold: true });
       if (!sv || sv.sold) {
         text(sv && sv.sold ? '已购入' : '已全部集齐', vr.cx, vr.cy + 6, { size: 13, color: '#64748b', align: 'center', baseline: 'middle', bold: true });
       } else {
         const vDef = D.VOUCHER_MAP[sv.id];
-        const hovV = !modalOpen && isHoveredRect(vr.x, vr.y, vr.w, vr.h - 38);
-        PJ.ART.drawVoucherCard(ctx, sv.id, vr.cx - 32, vr.y + 22, 64, 62, { hovered: hovV, fontStack: FONT_STACK });
-        const vLines = wrapText(vDef.desc, vr.w - 16, 11, false);
+        const hovV = !modalOpen && isHoveredRect(vr.x, vr.y, vr.w, vr.h - 36);
+        const vw = pot ? 56 : 64;
+        const vh = pot ? 52 : 62;
+        PJ.ART.drawVoucherCard(ctx, sv.id, vr.cx - vw / 2, vr.y + (pot ? 19 : 22), vw, vh, { hovered: hovV, fontStack: FONT_STACK });
+        const vLines = wrapText(vDef.desc, vr.w - 14, 11, false);
         for (let li = 0; li < Math.min(2, vLines.length); li++) {
-          text(vLines[li], vr.cx, vr.y + 90 + li * 14, { size: 11, color: P.textSub, align: 'center' });
+          text(vLines[li], vr.cx, vr.y + (pot ? 76 : 90) + li * 14, { size: 11, color: P.textSub, align: 'center' });
         }
-        button(vr.x + 12, vr.y + vr.h - 36, vr.w - 24, 28, '购买 $' + sv.cost, {
+        button(vr.x + 10, vr.y + vr.h - 34, vr.w - 20, 26, '购买 $' + sv.cost, {
           bg: '#b45309',
           hoverBg: '#d97706',
           enabled: game.money >= sv.cost,
@@ -1995,30 +2464,32 @@
           onClick: () => game.api.buyShopVoucher(),
           tooltip: { title: '优惠券: ' + vDef.name, lines: [vDef.desc, '本局永久生效'] }
         }, game);
-        addHit(vr.x, vr.y, vr.w, vr.h - 38, () => {}, true, {
+        addHit(vr.x, vr.y, vr.w, vr.h - 36, () => {}, true, {
           title: '优惠券: ' + vDef.name,
           lines: [vDef.desc, '价格: $' + sv.cost]
         });
       }
 
-      // Right 2 Booster Pack Booths
+      // 2 Booster Pack Booths
       for (let i = 0; i < game.shopPacks.length; i++) {
         const pk = game.shopPacks[i];
         const pr = L.shopPackRect(i);
         const pDef = D.PACK_MAP[pk.id];
         drawPanel(pr.x, pr.y, pr.w, pr.h, { bg: pk.sold ? '#141923' : '#1b2234', border: pk.sold ? '#2a3342' : pDef.color });
-        text('补充卡包', pr.cx, pr.y + 6, { size: 10, color: pDef.color, align: 'center', bold: true });
+        text('补充卡包', pr.cx, pr.y + 5, { size: 10, color: pDef.color, align: 'center', bold: true });
 
         if (pk.sold) {
           text('已开启', pr.cx, pr.cy + 6, { size: 14, color: '#64748b', align: 'center', baseline: 'middle', bold: true });
         } else {
-          const hovP = !modalOpen && isHoveredRect(pr.x, pr.y, pr.w, pr.h - 38);
-          PJ.ART.drawPackCard(ctx, pk.id, pr.cx - 32, pr.y + 20, 64, 68, { hovered: hovP, fontStack: FONT_STACK });
-          const pLines = wrapText(pDef.desc, pr.w - 16, 11, false);
+          const hovP = !modalOpen && isHoveredRect(pr.x, pr.y, pr.w, pr.h - 36);
+          const pw = pot ? 56 : 64;
+          const ph = pot ? 56 : 68;
+          PJ.ART.drawPackCard(ctx, pk.id, pr.cx - pw / 2, pr.y + (pot ? 18 : 20), pw, ph, { hovered: hovP, fontStack: FONT_STACK });
+          const pLines = wrapText(pDef.desc, pr.w - 14, 11, false);
           for (let li = 0; li < Math.min(2, pLines.length); li++) {
-            text(pLines[li], pr.cx, pr.y + 92 + li * 14, { size: 11, color: P.textSub, align: 'center' });
+            text(pLines[li], pr.cx, pr.y + (pot ? 78 : 92) + li * 14, { size: 11, color: P.textSub, align: 'center' });
           }
-          button(pr.x + 14, pr.y + pr.h - 36, pr.w - 28, 28, '开启 $' + pk.cost, {
+          button(pr.x + 10, pr.y + pr.h - 34, pr.w - 20, 26, '开启 $' + pk.cost, {
             bg: '#2563eb',
             hoverBg: '#3b82f6',
             enabled: game.money >= pk.cost,
@@ -2026,7 +2497,7 @@
             onClick: () => game.api.buyShopPack(i),
             tooltip: { title: pDef.name, lines: [pDef.desc] }
           }, game);
-          addHit(pr.x, pr.y, pr.w, pr.h - 38, () => {}, true, {
+          addHit(pr.x, pr.y, pr.w, pr.h - 36, () => {}, true, {
             title: pDef.name,
             lines: [pDef.desc, '价格: $' + pk.cost]
           });
@@ -2042,22 +2513,38 @@
       const hc = !!(game.settings && game.settings.highContrastSuits);
       const modalOpen = isAnyModalOpen(game);
       const tc = L.tableCenter();
+      const pot = isPortrait();
 
       // Header Banner + Skip Button
-      text('★ 开启 ' + ps.name + '  (剩余可选 ' + ps.picksLeft + ' 次)', 250, 146, {
-        size: 18,
-        color: P.gold,
-        bold: true
-      });
-      button(822, 142, 118, 28, '跳过开包', {
-        bg: '#475569',
-        hoverBg: '#64748b',
-        size: 12,
-        onClick: () => game.api.skipPack()
-      }, game);
+      if (pot) {
+        text('★ 开启 ' + ps.name + ' (剩余 ' + ps.picksLeft + ')', 14, 396, {
+          size: fitFontSize('★ 开启 ' + ps.name + ' (剩余 ' + ps.picksLeft + ')', 386, 17, 13, true),
+          color: P.gold,
+          bold: true
+        });
+        button(410, 390, 118, 30, '跳过开包', {
+          bg: '#475569',
+          hoverBg: '#64748b',
+          size: 13,
+          onClick: () => game.api.skipPack()
+        }, game);
+      } else {
+        text('★ 开启 ' + ps.name + '  (剩余可选 ' + ps.picksLeft + ' 次)', 250, 146, {
+          size: 18,
+          color: P.gold,
+          bold: true
+        });
+        button(822, 142, 118, 28, '跳过开包', {
+          bg: '#475569',
+          hoverBg: '#64748b',
+          size: 12,
+          onClick: () => game.api.skipPack()
+        }, game);
+      }
 
       // Option Cards Row (with foil pack opening fan-out animation)
       const n = ps.options.length;
+      const compactCard = pot && n >= 4;
       const openP = ps.openAnimT > 0 ? 1 - Math.min(1, ps.openAnimT / 0.34) : 1;
       const openEase = openP < 1 ? 1 - Math.pow(1 - openP, 3) : 1;
       for (let i = 0; i < n; i++) {
@@ -2097,7 +2584,7 @@
         ctx.save();
         if (openEase < 1) {
           const dx = (tc.x - or.cx) * (1 - openEase);
-          const dy = (252 - or.cy) * (1 - openEase);
+          const dy = ((pot ? 500 : 252) - or.cy) * (1 - openEase);
           const sc = 0.52 + 0.48 * openEase;
           ctx.globalAlpha = 0.25 + 0.75 * openEase;
           ctx.translate(or.cx + dx, or.cy + dy);
@@ -2116,11 +2603,11 @@
           continue;
         }
 
-        // Render preview card centered in top part of option booth
-        const cw = 64;
-        const ch = 84;
-        const cx = or.cx - cw / 2;
-        const cy = or.y + 8 + (hov ? -2 : 0);
+        // Render preview card (compact horizontal in portrait 4-5 choice packs; centered top otherwise)
+        const cw = compactCard ? 50 : 64;
+        const ch = compactCard ? 68 : 84;
+        const cx = compactCard ? or.x + 8 : or.cx - cw / 2;
+        const cy = or.y + (compactCard ? 10 : 8) + (hov ? -2 : 0);
         if (opt.kind === 'tarot') {
           PJ.ART.drawTarotCard(ctx, opt.id, cx, cy, cw, ch, { hovered: hov, fontStack: FONT_STACK });
         } else if (opt.kind === 'spectral') {
@@ -2141,9 +2628,19 @@
           PJ.ART.drawPlayingCard(ctx, opt.card, cx, cy, cw, ch, { hovered: hov, highContrast: hc, time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
         }
 
-        const dLines = wrapText(desc, or.w - 14, 10, false);
-        for (let li = 0; li < Math.min(2, dLines.length); li++) {
-          text(dLines[li], or.cx, or.y + 96 + li * 13, { size: 10, color: P.textSub, align: 'center' });
+        if (compactCard) {
+          const tx = or.x + 64;
+          const tw = or.w - 70;
+          text(title, tx, or.y + 10, { size: fitFontSize(title, tw, 12, 10, true), color: P.gold, bold: true });
+          const dLines = wrapText(desc, tw, 10, false);
+          for (let li = 0; li < Math.min(3, dLines.length); li++) {
+            text(dLines[li], tx, or.y + 27 + li * 13, { size: 10, color: P.textSub });
+          }
+        } else {
+          const dLines = wrapText(desc, or.w - 14, 10, false);
+          for (let li = 0; li < Math.min(2, dLines.length); li++) {
+            text(dLines[li], or.cx, or.y + 96 + li * 13, { size: 10, color: P.textSub, align: 'center' });
+          }
         }
 
         const optTipLines = [desc];
@@ -2153,7 +2650,8 @@
           });
         }
 
-        button(or.x + 14, or.y + or.h - 32, or.w - 28, 26, btnLabel, {
+        const btnH = compactCard ? 26 : 26;
+        button(or.x + 12, or.y + or.h - btnH - 6, or.w - 24, btnH, btnLabel, {
           bg: '#1d5bbf',
           hoverBg: '#2563eb',
           enabled: canPick,
@@ -2162,7 +2660,7 @@
           tooltip: { title, lines: optTipLines }
         }, game);
 
-        addHit(or.x, or.y, or.w, or.h - 34, () => game.api.pickPackOption(i), canPick, {
+        addHit(or.x, or.y, or.w, or.h - btnH - 8, () => game.api.pickPackOption(i), canPick, {
           title,
           lines: optTipLines
         });
@@ -2171,26 +2669,56 @@
 
       // Guidance strip (hide when Death bridge occupies that exact band)
       if (!isDeathPreviewActive(game, ps.selectedHandIds)) {
-        text(ps.hint, tc.x, ps.needsHand ? 342 : 362, { size: 12, color: P.gold, align: 'center', baseline: 'middle', bold: true });
+        const hintY = pot ? (compactCard ? 692 : 604) : (ps.needsHand ? 342 : 362);
+        text(ps.hint, tc.x, hintY, { size: pot ? 13 : 12, color: P.gold, align: 'center', baseline: 'middle', bold: true });
       }
 
       // Target hand row for Arcana & Spectral Packs
       if (ps.needsHand && ps.hand.length > 0) {
         drawInteractiveHand(game, ps.hand, ps.selectedHandIds, null, false);
-        button(440, 484, 92, 36, '按点数', {
-          bg: '#2c374b',
-          hoverBg: '#3e4e68',
-          active: game.sortMode === 'rank',
-          size: 13,
-          onClick: () => { game.api.sortHand('rank'); PJ.AUDIO.select(true); }
-        }, game);
-        button(544, 484, 92, 36, '按花色', {
-          bg: '#2c374b',
-          hoverBg: '#3e4e68',
-          active: game.sortMode === 'suit',
-          size: 13,
-          onClick: () => { game.api.sortHand('suit'); PJ.AUDIO.select(true); }
-        }, game);
+        if (pot) {
+          const sy = compactCard ? 856 : 760;
+          button(12, sy, 166, 44, '按点数', {
+            bg: '#2c374b',
+            hoverBg: '#3e4e68',
+            active: game.sortMode === 'rank',
+            activeBg: '#334e70',
+            size: 15,
+            onClick: () => { game.api.sortHand('rank'); PJ.AUDIO.select(true); }
+          }, game);
+          button(187, sy, 166, 44, '按花色', {
+            bg: '#2c374b',
+            hoverBg: '#3e4e68',
+            active: game.sortMode === 'suit',
+            activeBg: '#334e70',
+            size: 15,
+            onClick: () => { game.api.sortHand('suit'); PJ.AUDIO.select(true); }
+          }, game);
+          button(362, sy, 166, 44, '取消选牌', {
+            bg: '#334155',
+            hoverBg: '#475569',
+            enabled: ps.selectedHandIds.size > 0,
+            size: 15,
+            onClick: () => game.api.clearSelection()
+          }, game);
+        } else {
+          button(440, 484, 92, 36, '按点数', {
+            bg: '#2c374b',
+            hoverBg: '#3e4e68',
+            active: game.sortMode === 'rank',
+            activeBg: '#334e70',
+            size: 13,
+            onClick: () => { game.api.sortHand('rank'); PJ.AUDIO.select(true); }
+          }, game);
+          button(544, 484, 92, 36, '按花色', {
+            bg: '#2c374b',
+            hoverBg: '#3e4e68',
+            active: game.sortMode === 'suit',
+            activeBg: '#334e70',
+            size: 13,
+            onClick: () => { game.api.sortHand('suit'); PJ.AUDIO.select(true); }
+          }, game);
+        }
       }
     }
 
@@ -2257,12 +2785,18 @@
       }, game);
 
       if (isWin) {
-        button(EP.x + 34, EP.y + 248, 152, 42, '无尽模式', { bg: '#6d28d9', hoverBg: '#7c3aed', border: P.gold, size: 15, onClick: () => game.api.enterEndless() }, game);
-        button(EP.x + 204, EP.y + 248, 152, 42, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', size: 15, onClick: () => game.api.openRunSetup(true) }, game);
-        button(EP.x + 374, EP.y + 248, 152, 42, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 15, onClick: () => game.api.returnToTitle() }, game);
+        const bw = isPortrait() ? 148 : 152;
+        const bgap = isPortrait() ? 12 : 18;
+        const bx0 = Math.round(cx - (bw * 3 + bgap * 2) / 2);
+        button(bx0, EP.y + 248, bw, 46, '无尽模式', { bg: '#6d28d9', hoverBg: '#7c3aed', border: P.gold, size: 15, onClick: () => game.api.enterEndless() }, game);
+        button(bx0 + bw + bgap, EP.y + 248, bw, 46, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', size: 15, onClick: () => game.api.openRunSetup(true) }, game);
+        button(bx0 + (bw + bgap) * 2, EP.y + 248, bw, 46, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 15, onClick: () => game.api.returnToTitle() }, game);
       } else {
-        button(EP.x + 74, EP.y + 248, 186, 42, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', border: P.gold, size: 16, onClick: () => game.api.openRunSetup(true) }, game);
-        button(EP.x + 300, EP.y + 248, 186, 42, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 16, onClick: () => game.api.returnToTitle() }, game);
+        const bw = isPortrait() ? 200 : 186;
+        const bgap = isPortrait() ? 24 : 40;
+        const bx0 = Math.round(cx - (bw * 2 + bgap) / 2);
+        button(bx0, EP.y + 248, bw, 46, '再来一局', { bg: '#1d5bbf', hoverBg: '#2563eb', border: P.gold, size: 16, onClick: () => game.api.openRunSetup(true) }, game);
+        button(bx0 + bw + bgap, EP.y + 248, bw, 46, '返回标题', { bg: '#3f4756', hoverBg: '#566074', size: 16, onClick: () => game.api.returnToTitle() }, game);
       }
     }
 
@@ -2270,10 +2804,12 @@
       const D = PJ.DATA;
       const hc = !!(game.settings && game.settings.highContrastSuits);
       const suitCols = PJ.ART.suitColors(hc);
-      const mw = 564;
-      const mh = 324;
-      const mx = Math.round((W - mw) / 2);
-      const my = Math.round((H - mh) / 2);
+      const pot = isPortrait();
+      const dm = L.DECK_OVERLAY_MODAL || { x: Math.round((W - 564) / 2), y: Math.round((H - 324) / 2), w: 564, h: 324 };
+      const mw = dm.w;
+      const mh = dm.h;
+      const mx = dm.x;
+      const my = dm.y;
 
       ctx.fillStyle = 'rgba(5, 8, 16, 0.72)';
       ctx.fillRect(0, 0, W, H);
@@ -2285,25 +2821,25 @@
       const showRemaining = game.deckOverlayMode === 'remaining' && game.state === 'play';
       const sourceCards = showRemaining ? game.deck : game.masterDeck;
 
-      text((showRemaining ? '剩余牌库一览' : '完整牌组一览') + '  (' + sourceCards.length + ' 张)', mx + mw / 2, my + 14, {
-        size: 18,
+      text((showRemaining ? '剩余牌库一览' : '完整牌组一览') + '  (' + sourceCards.length + ' 张)', mx + mw / 2, my + 16, {
+        size: pot ? 20 : 18,
         color: P.gold,
         align: 'center',
         bold: true
       });
 
       if (game.state === 'play') {
-        button(mx + 22, my + 44, 120, 24, '本局剩余 (' + game.deck.length + ')', {
+        button(mx + 22, my + (pot ? 50 : 44), pot ? 160 : 120, pot ? 30 : 24, '本局剩余 (' + game.deck.length + ')', {
           bg: '#2c374b',
           active: showRemaining,
-          size: 11,
+          size: pot ? 13 : 11,
           inModal: true,
           onClick: () => { game.deckOverlayMode = 'remaining'; }
         }, game);
-        button(mx + 150, my + 44, 120, 24, '完整牌组 (' + game.masterDeck.length + ')', {
+        button(mx + (pot ? 194 : 150), my + (pot ? 50 : 44), pot ? 160 : 120, pot ? 30 : 24, '完整牌组 (' + game.masterDeck.length + ')', {
           bg: '#2c374b',
           active: !showRemaining,
-          size: 11,
+          size: pot ? 13 : 11,
           inModal: true,
           onClick: () => { game.deckOverlayMode = 'full'; }
         }, game);
@@ -2327,50 +2863,92 @@
       }
 
       const ranks = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
-      const baseRowY = my + (game.state === 'play' ? 82 : 62);
-      for (let s = 0; s < D.SUITS.length; s++) {
-        const suit = D.SUITS[s];
-        const ry = baseRowY + s * 40;
-        const suitRemain = sourceCards.filter((c) => c.enhancement !== 'stone' && c.suit === suit).length;
-        const darkBgSuitCol = suit === 'S' || (!hc && suit === 'C') ? '#cbd5e1' : suitCols[suit];
+      if (pot) {
+        // Transposed 4 Suit Columns x 13 Rank Rows for ultra-legible portrait reading!
+        const colW = 112;
+        const colGap = 10;
+        const startX = mx + Math.round((mw - (4 * colW + 3 * colGap)) / 2);
+        const hdrY = my + (game.state === 'play' ? 92 : 62);
+        const rowH = 46;
+        for (let s = 0; s < D.SUITS.length; s++) {
+          const suit = D.SUITS[s];
+          const sx = startX + s * (colW + colGap);
+          const suitRemain = sourceCards.filter((c) => c.enhancement !== 'stone' && c.suit === suit).length;
+          const darkBgSuitCol = suit === 'S' || (!hc && suit === 'C') ? '#cbd5e1' : suitCols[suit];
 
-        PJ.ART.drawSprite(ctx, 'suit_s_' + suit, PJ.ART.SUIT_SMALL[suit], darkBgSuitCol, mx + 22, ry + 6, 2);
-        text(D.SUIT_NAMES[suit] + ' ' + suitRemain, mx + 44, ry + 6, { size: 13, color: P.textMain, bold: true });
+          drawBox(sx, hdrY, colW, 34, '#1b2638', darkBgSuitCol);
+          PJ.ART.drawSprite(ctx, 'suit_s_' + suit, PJ.ART.SUIT_SMALL[suit], darkBgSuitCol, sx + 16, hdrY + 10, 2);
+          text(D.SUIT_NAMES[suit] + ' ' + suitRemain, sx + 38, hdrY + 17, { size: 14, color: P.textMain, baseline: 'middle', bold: true });
 
-        for (let r = 0; r < ranks.length; r++) {
-          const rank = ranks[r];
-          const k = suit + '_' + rank;
-          const cnt = counts[k] || 0;
-          const cx = mx + 120 + r * 32;
-          drawBox(cx, ry, 28, 28, cnt > 0 ? '#243147' : '#111622', cnt > 0 ? darkBgSuitCol : '#263042');
-          text(D.rankLabel(rank), cx + 14, ry + (cnt > 1 ? 10 : 14), {
-            size: 11,
-            color: cnt > 0 ? '#f8fafc' : '#475569',
-            align: 'center',
-            baseline: 'middle',
-            bold: cnt > 0,
-            shadow: false
-          });
-          if (cnt > 1) {
-            text('×' + cnt, cx + 14, ry + 22, { size: 9, color: P.gold, align: 'center', baseline: 'middle', bold: true, shadow: false });
+          for (let r = 0; r < ranks.length; r++) {
+            const rank = ranks[r];
+            const k = suit + '_' + rank;
+            const cnt = counts[k] || 0;
+            const ry = hdrY + 42 + r * rowH;
+            drawBox(sx, ry, colW, 40, cnt > 0 ? '#243147' : '#111622', cnt > 0 ? darkBgSuitCol : '#263042');
+            text(D.rankLabel(rank) + D.SUIT_SYMBOLS[suit], sx + (cnt > 1 ? 16 : colW / 2), ry + 20, {
+              size: 15,
+              color: cnt > 0 ? '#f8fafc' : '#475569',
+              align: cnt > 1 ? 'left' : 'center',
+              baseline: 'middle',
+              bold: cnt > 0,
+              shadow: false
+            });
+            if (cnt > 1) {
+              text('×' + cnt, sx + colW - 14, ry + 20, { size: 14, color: P.gold, align: 'right', baseline: 'middle', bold: true, shadow: false });
+            }
+            if (modFlags[k]) {
+              ctx.fillStyle = '#ffd166';
+              ctx.fillRect(sx + colW - 8, ry + 4, 5, 5);
+            }
           }
-          if (modFlags[k]) {
-            ctx.fillStyle = '#ffd166';
-            ctx.fillRect(cx + 22, ry + 2, 4, 4);
+        }
+      } else {
+        const baseRowY = my + (game.state === 'play' ? 82 : 62);
+        for (let s = 0; s < D.SUITS.length; s++) {
+          const suit = D.SUITS[s];
+          const ry = baseRowY + s * 40;
+          const suitRemain = sourceCards.filter((c) => c.enhancement !== 'stone' && c.suit === suit).length;
+          const darkBgSuitCol = suit === 'S' || (!hc && suit === 'C') ? '#cbd5e1' : suitCols[suit];
+
+          PJ.ART.drawSprite(ctx, 'suit_s_' + suit, PJ.ART.SUIT_SMALL[suit], darkBgSuitCol, mx + 22, ry + 6, 2);
+          text(D.SUIT_NAMES[suit] + ' ' + suitRemain, mx + 44, ry + 6, { size: 13, color: P.textMain, bold: true });
+
+          for (let r = 0; r < ranks.length; r++) {
+            const rank = ranks[r];
+            const k = suit + '_' + rank;
+            const cnt = counts[k] || 0;
+            const cx = mx + 120 + r * 32;
+            drawBox(cx, ry, 28, 28, cnt > 0 ? '#243147' : '#111622', cnt > 0 ? darkBgSuitCol : '#263042');
+            text(D.rankLabel(rank), cx + 14, ry + (cnt > 1 ? 10 : 14), {
+              size: 11,
+              color: cnt > 0 ? '#f8fafc' : '#475569',
+              align: 'center',
+              baseline: 'middle',
+              bold: cnt > 0,
+              shadow: false
+            });
+            if (cnt > 1) {
+              text('×' + cnt, cx + 14, ry + 22, { size: 9, color: P.gold, align: 'center', baseline: 'middle', bold: true, shadow: false });
+            }
+            if (modFlags[k]) {
+              ctx.fillStyle = '#ffd166';
+              ctx.fillRect(cx + 22, ry + 2, 4, 4);
+            }
           }
         }
       }
 
-      text('石头牌: ' + stoneCnt + '   ·   增强牌: ' + enhCnt + '   ·   版本牌: ' + edCnt + '   ·   蜡封牌: ' + sealCnt, mx + mw / 2, my + mh - 66, {
-        size: 12,
+      text('石头: ' + stoneCnt + '   ·   增强: ' + enhCnt + '   ·   版本: ' + edCnt + '   ·   蜡封: ' + sealCnt, mx + mw / 2, my + mh - (pot ? 78 : 66), {
+        size: pot ? 14 : 12,
         color: '#bae6fd',
         align: 'center'
       });
 
-      button(mx + mw / 2 - 70, my + mh - 42, 140, 32, '关闭', {
+      button(mx + mw / 2 - (pot ? 90 : 70), my + mh - (pot ? 50 : 42), pot ? 180 : 140, pot ? 38 : 32, '关闭', {
         bg: '#b91c1c',
         hoverBg: '#dc2626',
-        size: 13,
+        size: pot ? 16 : 13,
         inModal: true,
         onClick: () => { game.showDeckOverlay = false; }
       }, game);
@@ -2476,36 +3054,45 @@
         }, game);
       }
 
-      // Visual Settings Section
+      // Visual & Layout Settings Section
+      const pot = isPortrait();
+      const visTop = pot ? PM.y + 332 : PM.y + 314;
       ctx.fillStyle = '#334155';
-      ctx.fillRect(PM.x + 28, PM.y + 314, PM.w - 56, 2);
-      text('视觉与动效设置', cx, PM.y + 321, { size: 12, color: P.gold, align: 'center', bold: true });
+      ctx.fillRect(PM.x + 28, visTop, PM.w - 56, 2);
+      text('视觉与布局设置', cx, visTop + 7, { size: pot ? 13 : 12, color: P.gold, align: 'center', bold: true });
 
+      const layoutLabels = { auto: '自动适配', portrait: '强制竖屏', landscape: '强制横屏' };
+      const curLay = (game.settings && game.settings.layoutMode) || 'auto';
       const rows = [
+        { label: '画面方向布局', val: layoutLabels[curLay] || '自动适配', active: curLay !== 'auto', onClick: () => game.api.cycleLayoutMode() },
         { label: '动效与震动强度', val: game.settings.reducedMotion ? '减弱' : '标准', active: !game.settings.reducedMotion, onClick: () => game.api.toggleSetting('reducedMotion') },
         { label: '复古 CRT 扫描线', val: game.settings.crt ? '开启' : '关闭', active: game.settings.crt, onClick: () => game.api.toggleSetting('crt') },
         { label: '扑克花色配色', val: game.settings.highContrastSuits ? '高对比四色' : '经典红黑', active: game.settings.highContrastSuits, onClick: () => game.api.toggleSetting('highContrastSuits') }
       ];
 
+      const rowStep = pot ? 44 : 30;
+      const btnH = pot ? 34 : 26;
+      const btnW = pot ? 124 : 104;
       for (let i = 0; i < rows.length; i++) {
-        const ry = PM.y + 342 + i * 34;
-        text(rows[i].label, PM.x + 34, ry + 7, { size: 12, color: P.textMain });
-        button(PM.x + PM.w - 138, ry, 104, 28, rows[i].val, {
+        const ry = visTop + (pot ? 30 : 26) + i * rowStep;
+        text(rows[i].label, PM.x + 34, ry + Math.round(btnH / 2), { size: pot ? 14 : 12, color: P.textMain, baseline: 'middle' });
+        button(PM.x + PM.w - btnW - 32, ry, btnW, btnH, rows[i].val, {
           bg: rows[i].active ? '#1d5bbf' : '#334155',
           hoverBg: rows[i].active ? '#2563eb' : '#475569',
-          size: 12,
+          size: pot ? 13 : 12,
           inModal: true,
           onClick: rows[i].onClick
         }, game);
       }
 
-      text('进度每步自动保存至本机浏览器', cx, PM.y + PM.h - 24, { size: 10, color: P.textMuted, align: 'center' });
+      text('进度每步自动保存至本机浏览器', cx, PM.y + PM.h - (pot ? 28 : 20), { size: pot ? 12 : 10, color: P.textMuted, align: 'center' });
     }
 
     function drawRunSetupModal(game) {
       const D = PJ.DATA;
       const RM = L.RUN_SETUP_MODAL;
       const cx = RM.x + RM.w / 2;
+      const pot = isPortrait();
       const cfg = game.runConfig || { deckId: 'red', stakeId: 'white', customSeed: '' };
       const prof = PJ.PROFILE ? PJ.PROFILE.load(game._profileStorage || game._storage) : { deckWins: {} };
 
@@ -2516,30 +3103,34 @@
       drawPanel(RM.x, RM.y, RM.w, RM.h, { bg: '#141c2b', border: P.gold });
       addHit(RM.x, RM.y, RM.w, RM.h, () => {}, true, null, { isBackdrop: true });
 
-      text('新对局配置', cx, RM.y + 12, { size: 20, color: P.gold, align: 'center', bold: true });
+      text('新对局配置', cx, RM.y + (pot ? 16 : 12), { size: pot ? 22 : 20, color: P.gold, align: 'center', bold: true });
 
-      // Section 1: 8 Starting Decks
-      text('1. 选择起始牌组', RM.x + 24, RM.y + 42, { size: 12, color: '#7dd3fc', bold: true });
+      // Section 1: 8 Starting Decks (Landscape: 8x1; Portrait: 4x2)
       const decks = D.DECKS || [];
-      const cardW = 82;
-      const cardH = 82;
-      const gap = 8;
-      const rowW = decks.length * cardW + Math.max(0, decks.length - 1) * gap;
+      text('1. 选择起始牌组', RM.x + (pot ? 18 : 24), RM.y + (pot ? 50 : 42), { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
+      const dCols = pot ? 4 : decks.length;
+      const cardW = pot ? 114 : 82;
+      const cardH = pot ? 88 : 82;
+      const gap = pot ? 8 : 8;
+      const rowW = dCols * cardW + Math.max(0, dCols - 1) * gap;
       const startX = Math.round(cx - rowW / 2);
-      const deckY = RM.y + 62;
+      const deckY = RM.y + (pot ? 72 : 62);
       for (let i = 0; i < decks.length; i++) {
         const d = decks[i];
-        const dx = startX + i * (cardW + gap);
+        const col = i % dCols;
+        const row = Math.floor(i / dCols);
+        const dx = startX + col * (cardW + gap);
+        const dy = deckY + row * (cardH + gap);
         const sel = cfg.deckId === d.id;
-        const hov = isHoveredRect(dx, deckY, cardW, cardH);
+        const hov = isHoveredRect(dx, dy, cardW, cardH);
         const winTier = prof.deckWins && prof.deckWins[d.id] !== undefined ? prof.deckWins[d.id] : -1;
-        PJ.ART.drawDeckCard(ctx, d.id, dx, deckY + (sel ? -3 : hov ? -1 : 0), cardW, cardH, {
+        PJ.ART.drawDeckCard(ctx, d.id, dx, dy + (sel ? -3 : hov ? -1 : 0), cardW, cardH, {
           selected: sel,
           hovered: hov,
           winStakeTier: winTier,
           fontStack: FONT_STACK
         });
-        addHit(dx, deckY, cardW, cardH, () => {
+        addHit(dx, dy, cardW, cardH, () => {
           game.api.setRunConfig({ deckId: d.id });
           if (PJ.AUDIO) PJ.AUDIO.select(true);
         }, true, {
@@ -2549,35 +3140,55 @@
       }
 
       const selDeck = (D.DECK_MAP && D.DECK_MAP[cfg.deckId]) || decks[0];
-      drawBox(RM.x + 24, RM.y + 152, RM.w - 48, 34, '#0f1624', selDeck ? selDeck.accent : '#334155');
+      const deckDescY = pot ? RM.y + 266 : RM.y + 152;
+      const deckDescH = pot ? 44 : 34;
+      drawBox(RM.x + (pot ? 18 : 24), deckDescY, RM.w - (pot ? 36 : 48), deckDescH, '#0f1624', selDeck ? selDeck.accent : '#334155');
       if (selDeck) {
-        text(selDeck.name + '：', RM.x + 36, RM.y + 169, { size: 13, color: selDeck.accent, baseline: 'middle', bold: true });
-        text(selDeck.desc, RM.x + 114, RM.y + 169, { size: 12, color: P.textMain, baseline: 'middle' });
+        if (pot) {
+          const dLine = selDeck.name + '：' + selDeck.desc;
+          const dWrapped = wrapText(dLine, RM.w - 56, 13, false);
+          for (let li = 0; li < Math.min(2, dWrapped.length); li++) {
+            text(dWrapped[li], RM.x + 28, deckDescY + (dWrapped.length === 1 ? 22 : 13 + li * 18), {
+              size: 13,
+              color: li === 0 ? selDeck.accent : P.textMain,
+              baseline: 'middle',
+              bold: li === 0
+            });
+          }
+        } else {
+          text(selDeck.name + '：', RM.x + 36, deckDescY + 17, { size: 13, color: selDeck.accent, baseline: 'middle', bold: true });
+          text(selDeck.desc, RM.x + 114, deckDescY + 17, { size: 12, color: P.textMain, baseline: 'middle' });
+        }
       }
 
-      // Section 2: 6 Stakes Ladder
-      text('2. 选择筹码难度 (难度规则逐级叠加)', RM.x + 24, RM.y + 198, { size: 12, color: '#7dd3fc', bold: true });
+      // Section 2: 6 Stakes Ladder (Landscape: 6x1; Portrait: 3x2)
       const stakes = D.STAKES || [];
-      const stW = 112;
-      const stH = 54;
-      const stGap = 8;
-      const stRowW = stakes.length * stW + Math.max(0, stakes.length - 1) * stGap;
+      const stakeSecY = pot ? RM.y + 328 : RM.y + 198;
+      text('2. 选择筹码难度 (难度规则逐级叠加)', RM.x + (pot ? 18 : 24), stakeSecY, { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
+      const sCols = pot ? 3 : stakes.length;
+      const stW = pot ? 156 : 112;
+      const stH = pot ? 62 : 54;
+      const stGap = pot ? 8 : 8;
+      const stRowW = sCols * stW + Math.max(0, sCols - 1) * stGap;
       const stStartX = Math.round(cx - stRowW / 2);
-      const stY = RM.y + 218;
+      const stY = stakeSecY + (pot ? 24 : 20);
       for (let i = 0; i < stakes.length; i++) {
         const st = stakes[i];
-        const sx = stStartX + i * (stW + stGap);
+        const col = i % sCols;
+        const row = Math.floor(i / sCols);
+        const sx = stStartX + col * (stW + stGap);
+        const sy = stY + row * (stH + stGap);
         const sel = cfg.stakeId === st.id;
-        const hov = isHoveredRect(sx, stY, stW, stH);
-        drawPanel(sx, stY + (sel ? -2 : 0), stW, stH, {
+        const hov = isHoveredRect(sx, sy, stW, stH);
+        drawPanel(sx, sy + (sel ? -2 : 0), stW, stH, {
           bg: sel ? '#24324a' : hov ? '#1c2638' : '#111824',
           border: sel ? P.gold : hov ? st.border : '#334155',
           shadow: false
         });
-        PJ.ART.drawStakeChip(ctx, st.id, sx + 22, stY + (sel ? 25 : 27), 11, { selected: sel });
-        text(st.short, sx + 40, stY + (sel ? 16 : 18), { size: 13, color: sel ? P.gold : P.textMain, bold: true });
-        text('×' + st.targetMult.toFixed(2), sx + 40, stY + (sel ? 33 : 35), { size: 10, color: P.textMuted });
-        addHit(sx, stY, stW, stH, () => {
+        PJ.ART.drawStakeChip(ctx, st.id, sx + (pot ? 26 : 22), sy + Math.round(stH / 2) + (sel ? -2 : 0), pot ? 13 : 11, { selected: sel });
+        text(st.short, sx + (pot ? 48 : 40), sy + (pot ? 16 : 16) + (sel ? -2 : 0), { size: pot ? 15 : 13, color: sel ? P.gold : P.textMain, bold: true });
+        text('×' + st.targetMult.toFixed(2), sx + (pot ? 48 : 40), sy + (pot ? 37 : 33) + (sel ? -2 : 0), { size: pot ? 12 : 10, color: P.textMuted });
+        addHit(sx, sy, stW, stH, () => {
           game.api.setRunConfig({ stakeId: st.id });
           if (PJ.AUDIO) PJ.AUDIO.select(true);
         }, true, { title: st.name, lines: [st.desc] });
@@ -2585,81 +3196,172 @@
 
       const selStake = (D.STAKE_MAP && D.STAKE_MAP[cfg.stakeId]) || stakes[0];
       const selStakeTextCol = selStake ? (selStake.id === 'black' ? selStake.border : selStake.color) : '#e2e8f0';
-      drawBox(RM.x + 24, RM.y + 280, RM.w - 48, 34, '#0f1624', selStakeTextCol);
+      const stakeDescY = pot ? RM.y + 492 : RM.y + 280;
+      const stakeDescH = pot ? 48 : 34;
+      drawBox(RM.x + (pot ? 18 : 24), stakeDescY, RM.w - (pot ? 36 : 48), stakeDescH, '#0f1624', selStakeTextCol);
       if (selStake) {
-        text(selStake.name + '：', RM.x + 36, RM.y + 297, { size: 12, color: selStakeTextCol, baseline: 'middle', bold: true });
-        text(selStake.desc, RM.x + 132, RM.y + 297, { size: 12, color: P.textMain, baseline: 'middle' });
+        if (pot) {
+          const sLine = selStake.name + '：' + selStake.desc;
+          const sWrapped = wrapText(sLine, RM.w - 56, 13, false);
+          for (let li = 0; li < Math.min(2, sWrapped.length); li++) {
+            text(sWrapped[li], RM.x + 28, stakeDescY + (sWrapped.length === 1 ? 24 : 14 + li * 19), {
+              size: 13,
+              color: li === 0 ? selStakeTextCol : P.textMain,
+              baseline: 'middle',
+              bold: li === 0
+            });
+          }
+        } else {
+          text(selStake.name + '：', RM.x + 36, stakeDescY + 17, { size: 12, color: selStakeTextCol, baseline: 'middle', bold: true });
+          text(selStake.desc, RM.x + 132, stakeDescY + 17, { size: 12, color: P.textMain, baseline: 'middle' });
+        }
       }
 
       // Section 3: Seed Configuration
-      text('3. 对局种子 (可选，填同一种子即可复现完全相同的抽牌与商店)', RM.x + 24, RM.y + 328, { size: 12, color: '#7dd3fc', bold: true });
-      drawBox(RM.x + 24, RM.y + 348, RM.w - 48, 44, '#0f1624', cfg.customSeed ? '#38bdf8' : '#334155');
+      const seedSecY = pot ? RM.y + 560 : RM.y + 328;
+      text(pot ? '3. 对局种子 (填同一种子复现相同发牌与商店)' : '3. 对局种子 (可选，填同一种子即可复现完全相同的抽牌与商店)', RM.x + (pot ? 18 : 24), seedSecY, { size: pot ? 14 : 12, color: '#7dd3fc', bold: true });
+      const seedBoxY = seedSecY + (pot ? 26 : 20);
+      const seedBoxH = pot ? 98 : 44;
+      drawBox(RM.x + (pot ? 18 : 24), seedBoxY, RM.w - (pot ? 36 : 48), seedBoxH, '#0f1624', cfg.customSeed ? '#38bdf8' : '#334155');
       const seedLabel = cfg.customSeed
         ? '指定种子: ' + (PJ.RNG ? PJ.RNG.formatSeed(cfg.customSeed) : cfg.customSeed) + '  (种子局不计入勋章)'
         : '随机种子  (每次开局自动生成 8 位可分享种子码)';
-      text(seedLabel, RM.x + 38, RM.y + 370, {
-        size: 13,
-        color: cfg.customSeed ? '#7dd3fc' : P.textSub,
-        baseline: 'middle',
-        bold: !!cfg.customSeed
-      });
-
-      button(RM.x + RM.w - 134, RM.y + 356, 100, 28, '输入种子', {
-        bg: '#1e3a5f',
-        hoverBg: '#2563eb',
-        border: '#38bdf8',
-        size: 12,
-        inModal: true,
-        onClick: () => {
-          if (PJ.UI && PJ.UI.openSeedDialog) {
-            PJ.UI.openSeedDialog(cfg.customSeed, (val) => {
-              game.api.setRunConfig({ customSeed: val });
-              if (PJ.AUDIO) PJ.AUDIO.select(true);
-            });
-          }
+      if (pot) {
+        text(seedLabel, cx, seedBoxY + 24, {
+          size: fitFontSize(seedLabel, RM.w - 56, 14, 11, true),
+          color: cfg.customSeed ? '#7dd3fc' : P.textSub,
+          align: 'center',
+          baseline: 'middle',
+          bold: !!cfg.customSeed
+        });
+        if (cfg.customSeed) {
+          button(cx - 146, seedBoxY + 50, 136, 36, '改回随机', {
+            bg: '#475569',
+            hoverBg: '#64748b',
+            size: 14,
+            inModal: true,
+            onClick: () => {
+              game.api.setRunConfig({ customSeed: '' });
+              if (PJ.AUDIO) PJ.AUDIO.select(false);
+            }
+          }, game);
+          button(cx + 10, seedBoxY + 50, 136, 36, '修改种子', {
+            bg: '#1e3a5f',
+            hoverBg: '#2563eb',
+            border: '#38bdf8',
+            size: 14,
+            inModal: true,
+            onClick: () => {
+              if (PJ.UI && PJ.UI.openSeedDialog) {
+                PJ.UI.openSeedDialog(cfg.customSeed, (val) => {
+                  game.api.setRunConfig({ customSeed: val });
+                  if (PJ.AUDIO) PJ.AUDIO.select(true);
+                });
+              }
+            }
+          }, game);
+        } else {
+          button(cx - 90, seedBoxY + 50, 180, 36, '输入自定义种子', {
+            bg: '#1e3a5f',
+            hoverBg: '#2563eb',
+            border: '#38bdf8',
+            size: 14,
+            inModal: true,
+            onClick: () => {
+              if (PJ.UI && PJ.UI.openSeedDialog) {
+                PJ.UI.openSeedDialog(cfg.customSeed, (val) => {
+                  game.api.setRunConfig({ customSeed: val });
+                  if (PJ.AUDIO) PJ.AUDIO.select(true);
+                });
+              }
+            }
+          }, game);
         }
-      }, game);
-
-      if (cfg.customSeed) {
-        button(RM.x + RM.w - 224, RM.y + 356, 82, 28, '改回随机', {
-          bg: '#475569',
-          hoverBg: '#64748b',
-          size: 11,
+      } else {
+        text(seedLabel, RM.x + 38, seedBoxY + 22, {
+          size: 13,
+          color: cfg.customSeed ? '#7dd3fc' : P.textSub,
+          baseline: 'middle',
+          bold: !!cfg.customSeed
+        });
+        button(RM.x + RM.w - 134, seedBoxY + 8, 100, 28, '输入种子', {
+          bg: '#1e3a5f',
+          hoverBg: '#2563eb',
+          border: '#38bdf8',
+          size: 12,
           inModal: true,
           onClick: () => {
-            game.api.setRunConfig({ customSeed: '' });
-            if (PJ.AUDIO) PJ.AUDIO.select(false);
+            if (PJ.UI && PJ.UI.openSeedDialog) {
+              PJ.UI.openSeedDialog(cfg.customSeed, (val) => {
+                game.api.setRunConfig({ customSeed: val });
+                if (PJ.AUDIO) PJ.AUDIO.select(true);
+              });
+            }
           }
         }, game);
+        if (cfg.customSeed) {
+          button(RM.x + RM.w - 224, seedBoxY + 8, 82, 28, '改回随机', {
+            bg: '#475569',
+            hoverBg: '#64748b',
+            size: 11,
+            inModal: true,
+            onClick: () => {
+              game.api.setRunConfig({ customSeed: '' });
+              if (PJ.AUDIO) PJ.AUDIO.select(false);
+            }
+          }, game);
+        }
       }
 
       // Launch / Cancel footer
-      button(cx - 196, RM.y + RM.h - 58, 224, 42, '立即开打  ▶', {
-        bg: '#15803d',
-        hoverBg: '#16a34a',
-        border: P.gold,
-        size: 17,
-        bold: true,
-        inModal: true,
-        onClick: () => {
-          PJ.AUDIO.unlock();
-          game.api.startNewRun();
-        }
-      }, game);
-
-      button(cx + 46, RM.y + RM.h - 58, 150, 42, '返回', {
-        bg: '#3f4756',
-        hoverBg: '#566074',
-        size: 15,
-        inModal: true,
-        onClick: () => game.api.openRunSetup(false)
-      }, game);
+      if (pot) {
+        button(RM.x + 24, RM.y + RM.h - 122, RM.w - 48, 52, '立即开打  ▶', {
+          bg: '#15803d',
+          hoverBg: '#16a34a',
+          border: P.gold,
+          size: 20,
+          bold: true,
+          inModal: true,
+          onClick: () => {
+            PJ.AUDIO.unlock();
+            game.api.startNewRun();
+          }
+        }, game);
+        button(RM.x + 24, RM.y + RM.h - 58, RM.w - 48, 42, '返回', {
+          bg: '#3f4756',
+          hoverBg: '#566074',
+          size: 16,
+          inModal: true,
+          onClick: () => game.api.openRunSetup(false)
+        }, game);
+      } else {
+        button(cx - 196, RM.y + RM.h - 58, 224, 42, '立即开打  ▶', {
+          bg: '#15803d',
+          hoverBg: '#16a34a',
+          border: P.gold,
+          size: 17,
+          bold: true,
+          inModal: true,
+          onClick: () => {
+            PJ.AUDIO.unlock();
+            game.api.startNewRun();
+          }
+        }, game);
+        button(cx + 46, RM.y + RM.h - 58, 150, 42, '返回', {
+          bg: '#3f4756',
+          hoverBg: '#566074',
+          size: 15,
+          inModal: true,
+          onClick: () => game.api.openRunSetup(false)
+        }, game);
+      }
     }
 
     function drawCollectionModal(game) {
       const D = PJ.DATA;
       const CM = L.COLLECTION_MODAL;
       const cx = CM.x + CM.w / 2;
+      const pot = isPortrait();
       const reduced = !!(game.settings && game.settings.reducedMotion);
       const prog = PJ.PROFILE ? PJ.PROFILE.getDiscoveryProgress(game._profileStorage || game._storage) : null;
       const prof = prog ? prog.profile : { discovered: { jokers: [], tarots: [], spectrals: [], vouchers: [], bosses: [] }, deckWins: {}, stats: {} };
@@ -2671,8 +3373,9 @@
       drawPanel(CM.x, CM.y, CM.w, CM.h, { bg: '#141c2b', border: '#c084fc' });
       addHit(CM.x, CM.y, CM.w, CM.h, () => {}, true, null, { isBackdrop: true });
 
-      text('局外图鉴与生涯统计' + (prog ? '  (' + prog.foundAll + '/' + prog.totalAll + ' · ' + prog.pct + '%)' : ''), cx, CM.y + 12, {
-        size: 19,
+      const headerTitle = '局外图鉴与生涯统计' + (prog ? ' (' + prog.foundAll + '/' + prog.totalAll + ' · ' + prog.pct + '%)' : '');
+      text(headerTitle, cx, CM.y + 14, {
+        size: fitFontSize(headerTitle, CM.w - 28, pot ? 19 : 19, 13, true),
         color: P.gold,
         align: 'center',
         bold: true
@@ -2687,29 +3390,36 @@
         { id: 'stats',     label: '生涯勋章' }
       ];
 
-      const tabW = 124;
+      const tCols = pot ? 3 : tabs.length;
+      const tabW = pot ? 158 : 124;
+      const tabH = pot ? 34 : 28;
       const tabGap = 8;
-      const tabRowW = tabs.length * tabW + (tabs.length - 1) * tabGap;
+      const tabRowW = tCols * tabW + (tCols - 1) * tabGap;
       const tabStartX = Math.round(cx - tabRowW / 2);
       for (let i = 0; i < tabs.length; i++) {
         const tb = tabs[i];
+        const col = i % tCols;
+        const row = Math.floor(i / tCols);
         const active = game.collectionTab === tb.id;
-        button(tabStartX + i * (tabW + tabGap), CM.y + 42, tabW, 28, tb.label, {
+        button(tabStartX + col * (tabW + tabGap), CM.y + 44 + row * (tabH + 6), tabW, tabH, tb.label, {
           bg: active ? '#6d28d9' : '#243044',
           hoverBg: active ? '#7c3aed' : '#364763',
           border: active ? P.gold : '#334155',
-          size: 11,
+          size: pot ? 13 : 11,
           inModal: true,
           onClick: () => game.api.setCollectionTab(tb.id)
         }, game);
       }
+
+      const bodyTop = pot ? CM.y + 132 : CM.y + 84;
 
       if (game.collectionTab === 'stats') {
         const st = prof.stats || {};
         const winRate = st.runsPlayed > 0 ? Math.round(((st.runsWon || 0) / st.runsPlayed) * 100) + '%' : '0%';
         const fav = PJ.PROFILE ? PJ.PROFILE.getMostPlayedHand(prof) : { name: '暂无', count: 0 };
 
-        drawPanel(CM.x + 24, CM.y + 84, CM.w - 48, 126, { bg: '#0f1624', border: '#334155', shadow: false });
+        const statH = pot ? 210 : 126;
+        drawPanel(CM.x + (pot ? 16 : 24), bodyTop, CM.w - (pot ? 32 : 48), statH, { bg: '#0f1624', border: '#334155', shadow: false });
         const statCards = [
           ['总局数 / 胜场', (st.runsPlayed || 0) + ' 局 / ' + (st.runsWon || 0) + ' 胜 (' + winRate + ')'],
           ['历史最高单手分', formatNum(st.bestHand || 0)],
@@ -2718,32 +3428,37 @@
           ['最常用牌型', fav.name + (fav.count > 0 ? ' (' + fav.count + '次)' : '')],
           ['图鉴总解锁度', prog ? prog.foundAll + ' / ' + prog.totalAll + ' (' + prog.pct + '%)' : '--']
         ];
+        const sCols = pot ? 2 : 3;
         for (let i = 0; i < statCards.length; i++) {
-          const col = i % 3;
-          const row = Math.floor(i / 3);
-          const bx = CM.x + 38 + col * 252;
-          const by = CM.y + 98 + row * 52;
-          text(statCards[i][0], bx, by, { size: 11, color: P.textMuted });
-          text(statCards[i][1], bx, by + 18, { size: 15, color: i === 1 ? P.green : P.gold, bold: true });
+          const col = i % sCols;
+          const row = Math.floor(i / sCols);
+          const bx = CM.x + (pot ? 30 : 38) + col * (pot ? 236 : 252);
+          const by = bodyTop + (pot ? 16 : 14) + row * (pot ? 64 : 52);
+          text(statCards[i][0], bx, by, { size: pot ? 12 : 11, color: P.textMuted });
+          text(statCards[i][1], bx, by + (pot ? 20 : 18), { size: pot ? 16 : 15, color: i === 1 ? P.green : P.gold, bold: true });
         }
 
-        text('8 套起始牌组 · 最高通关筹码勋章', CM.x + 24, CM.y + 224, { size: 13, color: '#7dd3fc', bold: true });
+        const deckHdrY = bodyTop + statH + (pot ? 22 : 14);
+        text('8 套起始牌组 · 最高通关筹码勋章', CM.x + (pot ? 18 : 24), deckHdrY, { size: pot ? 15 : 13, color: '#7dd3fc', bold: true });
         const decks = D.DECKS || [];
-        const dW = 88;
-        const dH = 104;
-        const dGap = 9;
-        const dRowW = decks.length * dW + Math.max(0, decks.length - 1) * dGap;
+        const dCols = pot ? 4 : decks.length;
+        const dW = pot ? 114 : 88;
+        const dH = pot ? 114 : 104;
+        const dGap = pot ? 8 : 9;
+        const dRowW = dCols * dW + Math.max(0, dCols - 1) * dGap;
         const dStartX = Math.round(cx - dRowW / 2);
         for (let i = 0; i < decks.length; i++) {
           const d = decks[i];
-          const dx = dStartX + i * (dW + dGap);
-          const dy = CM.y + 248;
+          const col = i % dCols;
+          const row = Math.floor(i / dCols);
+          const dx = dStartX + col * (dW + dGap);
+          const dy = deckHdrY + (pot ? 28 : 24) + row * (dH + 14);
           const winTier = prof.deckWins && prof.deckWins[d.id] !== undefined ? prof.deckWins[d.id] : -1;
-          PJ.ART.drawDeckCard(ctx, d.id, dx, dy, dW, dH - 18, { winStakeTier: winTier, fontStack: FONT_STACK });
+          PJ.ART.drawDeckCard(ctx, d.id, dx, dy, dW, dH - 22, { winStakeTier: winTier, fontStack: FONT_STACK });
           const stObj = winTier >= 0 && D.STAKES[winTier] ? D.STAKES[winTier] : null;
           const stLabelCol = stObj ? (stObj.id === 'black' ? stObj.border : stObj.color) : '#64748b';
-          text(stObj ? stObj.short + '通关' : '未通关', dx + dW / 2, dy + dH - 12, {
-            size: 10,
+          text(stObj ? stObj.short + '通关' : '未通关', dx + dW / 2, dy + dH - 15, {
+            size: pot ? 12 : 10,
             color: stLabelCol,
             align: 'center',
             bold: !!stObj
@@ -2763,23 +3478,24 @@
         };
         const items = listMap[game.collectionTab] || [];
         const discSet = new Set((prof.discovered && prof.discovered[game.collectionTab]) || []);
-        const perPage = 15; // 5 cols x 3 rows
+        const perPage = 15; // Landscape: 5x3; Portrait: 3x5 (identical 15 items/page!)
         const maxPage = Math.max(0, Math.ceil(items.length / perPage) - 1);
         const page = Math.min(game.collectionPage || 0, maxPage);
         const slice = items.slice(page * perPage, page * perPage + perPage);
 
-        const cellW = 148;
-        const cellH = 104;
-        const gapX = 10;
-        const gapY = 10;
-        const gridW = 5 * cellW + 4 * gapX;
+        const gCols = pot ? 3 : 5;
+        const cellW = pot ? 158 : 148;
+        const cellH = pot ? 132 : 104;
+        const gapX = pot ? 9 : 10;
+        const gapY = pot ? 9 : 10;
+        const gridW = gCols * cellW + (gCols - 1) * gapX;
         const startX = Math.round(cx - gridW / 2);
-        const startY = CM.y + 82;
+        const startY = pot ? bodyTop : CM.y + 82;
 
         for (let i = 0; i < slice.length; i++) {
           const item = slice[i];
-          const col = i % 5;
-          const row = Math.floor(i / 5);
+          const col = i % gCols;
+          const row = Math.floor(i / gCols);
           const x = startX + col * (cellW + gapX);
           const y = startY + row * (cellH + gapY);
           const found = discSet.has(item.id);
@@ -2792,15 +3508,14 @@
           });
 
           if (!found) {
-            text('?', x + cellW / 2, y + 36, { size: 28, color: '#334155', align: 'center', baseline: 'middle', bold: true, shadow: false });
-            text('尚未发现', x + cellW / 2, y + 76, { size: 11, color: '#475569', align: 'center', baseline: 'middle', shadow: false });
+            text('?', x + cellW / 2, y + Math.round(cellH * 0.38), { size: 28, color: '#334155', align: 'center', baseline: 'middle', bold: true, shadow: false });
+            text('尚未发现', x + cellW / 2, y + Math.round(cellH * 0.72), { size: pot ? 12 : 11, color: '#475569', align: 'center', baseline: 'middle', shadow: false });
             addHit(x, y, cellW, cellH, () => {}, true, { title: '未发现词条', lines: ['在对局、商店或卡包中遇见即可点亮'] });
             continue;
           }
 
-          // Render mini pixel preview on left + name/snippet on right
           const iconX = x + 8;
-          const iconY = y + 12;
+          const iconY = y + (pot ? 18 : 12);
           if (game.collectionTab === 'jokers') {
             PJ.ART.drawJokerCard(ctx, item.id, iconX, iconY, 56, 78, { time: game.realTime, reducedMotion: reduced, fontStack: FONT_STACK });
           } else if (game.collectionTab === 'tarots') {
@@ -2815,40 +3530,43 @@
 
           const tx = x + 70;
           const tw = cellW - 76;
-          text(item.name, tx, y + 12, { size: fitFontSize(item.name, tw, 12, 10, true), color: P.gold, bold: true });
-          const dLines = wrapText(item.desc, tw, 10, false);
-          for (let li = 0; li < Math.min(4, dLines.length); li++) {
-            text(dLines[li], tx, y + 30 + li * 14, { size: 10, color: P.textSub });
+          text(item.name, tx, y + (pot ? 14 : 12), { size: fitFontSize(item.name, tw, pot ? 13 : 12, 10, true), color: P.gold, bold: true });
+          const dSize = pot ? 11 : 10;
+          const dLines = wrapText(item.desc, tw, dSize, false);
+          for (let li = 0; li < Math.min(pot ? 5 : 4, dLines.length); li++) {
+            text(dLines[li], tx, y + (pot ? 34 : 30) + li * (dSize + 4), { size: dSize, color: P.textSub });
           }
           addHit(x, y, cellW, cellH, () => {}, true, { title: item.name, lines: [item.desc] });
         }
 
         // Pagination controls
         if (maxPage > 0) {
-          button(cx - 170, CM.y + CM.h - 46, 84, 30, '◀ 上一页', {
+          const py = CM.y + CM.h - (pot ? 54 : 46);
+          const ph = pot ? 38 : 30;
+          button(pot ? CM.x + 18 : cx - 170, py, pot ? 104 : 84, ph, '◀ 上一页', {
             bg: '#2c374b',
             hoverBg: '#3e4e68',
             enabled: page > 0,
-            size: 11,
+            size: pot ? 13 : 11,
             inModal: true,
             onClick: () => game.api.setCollectionPage(page - 1)
           }, game);
-          text((page + 1) + ' / ' + (maxPage + 1), cx - 42, CM.y + CM.h - 31, { size: 12, color: P.textSub, align: 'center', baseline: 'middle', bold: true });
-          button(cx, CM.y + CM.h - 46, 84, 30, '下一页 ▶', {
+          text((page + 1) + ' / ' + (maxPage + 1), pot ? CM.x + 158 : cx - 42, py + ph / 2, { size: pot ? 14 : 12, color: P.textSub, align: 'center', baseline: 'middle', bold: true });
+          button(pot ? CM.x + 194 : cx, py, pot ? 104 : 84, ph, '下一页 ▶', {
             bg: '#2c374b',
             hoverBg: '#3e4e68',
             enabled: page < maxPage,
-            size: 11,
+            size: pot ? 13 : 11,
             inModal: true,
             onClick: () => game.api.setCollectionPage(page + 1)
           }, game);
         }
       }
 
-      button(CM.x + CM.w - 128, CM.y + CM.h - 46, 104, 30, '关闭', {
+      button(CM.x + CM.w - (pot ? 130 : 128), CM.y + CM.h - (pot ? 54 : 46), pot ? 112 : 104, pot ? 38 : 30, '关闭', {
         bg: '#b91c1c',
         hoverBg: '#dc2626',
-        size: 13,
+        size: pot ? 15 : 13,
         inModal: true,
         onClick: () => game.api.toggleCollection(false)
       }, game);
@@ -2858,6 +3576,7 @@
       const D = PJ.DATA;
       const HM = L.HAND_TABLE_MODAL;
       const cx = HM.x + HM.w / 2;
+      const pot = isPortrait();
 
       ctx.fillStyle = 'rgba(5, 8, 16, 0.72)';
       ctx.fillRect(0, 0, W, H);
@@ -2866,20 +3585,26 @@
       drawPanel(HM.x, HM.y, HM.w, HM.h, { bg: '#151d2b', border: P.gold });
       addHit(HM.x, HM.y, HM.w, HM.h, () => {}, true, null, { isBackdrop: true });
 
-      text('牌型一览表', cx, HM.y + 14, { size: 19, color: P.gold, align: 'center', bold: true });
+      text('牌型一览表', cx, HM.y + 16, { size: pot ? 21 : 19, color: P.gold, align: 'center', bold: true });
 
       const visibleOrder = (D.ALL_HAND_ORDER || D.HAND_ORDER).filter(
         (id) => !D.HANDS[id].secret || game.unlockedSecretHands.has(id)
       );
 
-      const hdrY = HM.y + 46;
-      text('牌型', HM.x + 28, hdrY, { size: 12, color: P.textMuted, bold: true });
-      text('等级', HM.x + 158, hdrY, { size: 12, color: P.textMuted, bold: true });
-      text('筹码 × 倍率', HM.x + 250, hdrY, { size: 12, color: P.textMuted, bold: true });
-      text('星球加成', HM.x + 394, hdrY, { size: 12, color: P.textMuted, bold: true });
-      text('已打出', HM.x + 538, hdrY, { size: 12, color: P.textMuted, bold: true });
+      const hdrY = HM.y + (pot ? 54 : 46);
+      const colName = HM.x + (pot ? 18 : 28);
+      const colLv = HM.x + (pot ? 124 : 158);
+      const colChipX = HM.x + (pot ? 236 : 286);
+      const colUp = HM.x + (pot ? 314 : 394);
+      const colPlay = HM.x + (pot ? 494 : 566);
 
-      const rowH = visibleOrder.length > 9 ? 28 : 34;
+      text('牌型', colName, hdrY, { size: pot ? 13 : 12, color: P.textMuted, bold: true });
+      text('等级', colLv, hdrY, { size: pot ? 13 : 12, color: P.textMuted, bold: true });
+      text('筹码 × 倍率', colChipX - 24, hdrY, { size: pot ? 13 : 12, color: P.textMuted, bold: true });
+      text('星球加成', colUp, hdrY, { size: pot ? 13 : 12, color: P.textMuted, bold: true });
+      text('已出', colPlay, hdrY, { size: pot ? 13 : 12, color: P.textMuted, align: 'right', bold: true });
+
+      const rowH = pot ? Math.min(54, Math.floor((HM.h - 156) / Math.max(9, visibleOrder.length))) : (visibleOrder.length > 9 ? 28 : 34);
       for (let i = 0; i < visibleOrder.length; i++) {
         const id = visibleOrder[i];
         const def = D.HANDS[id];
@@ -2887,7 +3612,8 @@
         const ch = def.chips + (lv - 1) * def.upChips;
         const mu = def.mult + (lv - 1) * def.upMult;
         const playedCnt = game.handPlayCounts[id] || 0;
-        const y = HM.y + 72 + i * rowH;
+        const y = HM.y + (pot ? 84 : 72) + i * rowH;
+        const midY = y + Math.round((rowH - 4) / 2);
         const isSelectedType = game.displayHandName === def.name;
 
         ctx.fillStyle = isSelectedType
@@ -2895,35 +3621,37 @@
           : i % 2 === 0
           ? 'rgba(255, 255, 255, 0.04)'
           : 'transparent';
-        ctx.fillRect(HM.x + 18, y - 3, HM.w - 36, rowH - 3);
+        ctx.fillRect(HM.x + 14, y - 2, HM.w - 28, rowH - 3);
 
-        text(def.name + (def.secret ? ' ★' : ''), HM.x + 28, y + 3, {
-          size: 13,
+        text(def.name + (def.secret ? ' ★' : ''), colName, midY, {
+          size: pot ? 14 : 13,
           color: def.secret ? '#f0abfc' : isSelectedType ? P.gold : P.textMain,
+          baseline: 'middle',
           bold: isSelectedType || def.secret
         });
 
-        drawBox(HM.x + 156, y, 54, 21, lv > 1 ? '#1e3a5f' : '#20293a', lv > 1 ? '#38bdf8' : '#475569');
-        text('Lv.' + lv, HM.x + 183, y + 10.5, {
-          size: 11,
+        const lvH = pot ? 24 : 21;
+        drawBox(colLv - 2, midY - Math.round(lvH / 2), 54, lvH, lv > 1 ? '#1e3a5f' : '#20293a', lv > 1 ? '#38bdf8' : '#475569');
+        text('Lv.' + lv, colLv + 25, midY, {
+          size: pot ? 12 : 11,
           color: lv > 1 ? '#7dd3fc' : P.gold,
           align: 'center',
           baseline: 'middle',
           bold: true
         });
 
-        text(String(ch), HM.x + 286, y + 3, { size: 13, color: P.chips, align: 'right', bold: true });
-        text('×', HM.x + 300, y + 3, { size: 13, color: P.textMuted, align: 'center' });
-        text(String(mu), HM.x + 314, y + 3, { size: 13, color: P.mult, align: 'left', bold: true });
+        text(String(ch), colChipX, midY, { size: pot ? 14 : 13, color: P.chips, align: 'right', baseline: 'middle', bold: true });
+        text('×', colChipX + 14, midY, { size: pot ? 14 : 13, color: P.textMuted, align: 'center', baseline: 'middle' });
+        text(String(mu), colChipX + 28, midY, { size: pot ? 14 : 13, color: P.mult, align: 'left', baseline: 'middle', bold: true });
 
-        text('+' + def.upChips + '筹 / +' + def.upMult + '倍', HM.x + 394, y + 4, { size: 11, color: P.green });
-        text(playedCnt + ' 次', HM.x + 566, y + 4, { size: 12, color: playedCnt > 0 ? P.gold : P.textMuted, align: 'right' });
+        text('+' + def.upChips + '筹 / +' + def.upMult + '倍', colUp, midY, { size: pot ? 12 : 11, color: P.green, baseline: 'middle' });
+        text(playedCnt + ' 次', colPlay, midY, { size: pot ? 13 : 12, color: playedCnt > 0 ? P.gold : P.textMuted, align: 'right', baseline: 'middle' });
       }
 
-      button(cx - 80, HM.y + HM.h - 44, 160, 32, '关闭', {
+      button(cx - (pot ? 96 : 80), HM.y + HM.h - (pot ? 52 : 44), pot ? 192 : 160, pot ? 38 : 32, '关闭', {
         bg: '#b91c1c',
         hoverBg: '#dc2626',
-        size: 14,
+        size: pot ? 16 : 14,
         inModal: true,
         onClick: () => { game.showHandTable = false; }
       }, game);
@@ -3096,9 +3824,9 @@
     }
 
     function drawPortraitHint(viewW, viewH, oy) {
-      if (viewH <= viewW * 1.15 || oy < 26) return;
+      if (isPortrait() || viewH <= viewW * 1.15 || oy < 26) return;
       const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-      const msg = '横屏游玩画面更清晰 · 长按卡牌看说明';
+      const msg = '可在「菜单」切换为原生竖屏布局 · 长按卡牌看说明';
       const fontSize = Math.max(11, Math.round(12 * dpr));
       ctx.save();
       ctx.font = 'bold ' + fontSize + 'px ' + FONT_STACK;
@@ -3121,6 +3849,8 @@
     function render(game, targetCtx, viewW, viewH, safeInsets) {
       ctx = targetCtx;
       ui.hits = [];
+      W = L.W;
+      H = L.H;
 
       const ins = safeInsets || { top: 0, right: 0, bottom: 0, left: 0 };
       const inL = Math.max(0, ins.left || 0);
@@ -3160,6 +3890,7 @@
         drawSidebar(game);
         drawJokerBar(game);
         drawConsumableBar(game);
+        if (isPortrait()) drawDeckStack(game);
         if (game.state === 'blindSelect') drawBlindSelect(game);
         else if (game.state === 'play') drawPlay(game);
         else if (game.state === 'cashout') drawCashout(game);
@@ -3208,7 +3939,12 @@
       return { scale, ox, oy, dw, dh };
     }
 
-    return { W, H, ui, render };
+    return {
+      get W() { return L.W; },
+      get H() { return L.H; },
+      ui,
+      render
+    };
   }
 
   PJ.RENDER = { createRenderer, formatNum };

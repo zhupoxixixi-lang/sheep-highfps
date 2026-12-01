@@ -30,7 +30,8 @@
     const defaults = {
       crt: false,
       reducedMotion: detectSystemReducedMotion(),
-      highContrastSuits: true
+      highContrastSuits: true,
+      layoutMode: 'auto' // auto | portrait | landscape
     };
     try {
       const raw = localStorage.getItem('pj_settings');
@@ -39,6 +40,9 @@
         if (typeof parsed.crt === 'boolean') defaults.crt = parsed.crt;
         if (typeof parsed.reducedMotion === 'boolean') defaults.reducedMotion = parsed.reducedMotion;
         if (typeof parsed.highContrastSuits === 'boolean') defaults.highContrastSuits = parsed.highContrastSuits;
+        if (parsed.layoutMode === 'auto' || parsed.layoutMode === 'portrait' || parsed.layoutMode === 'landscape') {
+          defaults.layoutMode = parsed.layoutMode;
+        }
       }
     } catch (e) {}
     return defaults;
@@ -424,6 +428,44 @@
       if (PJ.AUDIO) PJ.AUDIO.select(game.settings[key]);
     }
 
+    function cycleLayoutMode() {
+      const order = ['auto', 'portrait', 'landscape'];
+      const curMode = game.settings.layoutMode || 'auto';
+      const next = order[(order.indexOf(curMode) + 1) % order.length];
+      game.settings.layoutMode = next;
+      saveSettings(game.settings);
+      if (PJ.AUDIO) PJ.AUDIO.select(true);
+      return next;
+    }
+
+    function onLayoutChanged() {
+      game.selectedJokerIdx = -1;
+      game.selectedConsumableIdx = -1;
+      layoutHand();
+      for (let i = 0; i < game.hand.length; i++) {
+        game.hand[i].x = game.hand[i].tx;
+        game.hand[i].y = game.hand[i].ty;
+        game.hand[i].rot = game.hand[i].targetRot || 0;
+      }
+      if (game.packState && game.packState.hand) {
+        for (let i = 0; i < game.packState.hand.length; i++) {
+          const c = game.packState.hand[i];
+          c.x = c.tx;
+          c.y = c.ty;
+          c.rot = c.targetRot || 0;
+        }
+      }
+      layoutPlayed();
+      for (let i = 0; i < game.playedCards.length; i++) {
+        game.playedCards[i].x = game.playedCards[i].tx;
+        game.playedCards[i].y = game.playedCards[i].ty;
+      }
+      syncJokerPositions(true);
+      if (game.vfx && PJ.VFX && PJ.VFX.syncSwirlOrientation) {
+        PJ.VFX.syncSwirlOrientation(game.vfx, !!(L && L.isPortrait && L.isPortrait()));
+      }
+    }
+
     function resetLevels() {
       game.levels = {};
       game.handPlayCounts = {};
@@ -673,8 +715,9 @@
       if (!def) return;
       if (def.secret) game.unlockedSecretHands.add(handId);
       game.levels[handId] = (game.levels[handId] || 1) + 1;
-      const px = x !== undefined ? x : 592;
-      const py = y !== undefined ? y : 240;
+      const tc = L ? L.tableCenter() : { x: 592, y: 240 };
+      const px = x !== undefined ? x : tc.x;
+      const py = y !== undefined ? y : tc.y;
       fx('power-star', px, py + 14, { scale: 0.95, rate: 1.35, layer: 'over', blend: 'lighter' });
       if (game.vfx && PJ.VFX) PJ.VFX.starDust(game.vfx, px, py);
       spawnPopup(px, py - 24, def.name + ' Lv.' + game.levels[handId], '#ffd166', {
@@ -1068,12 +1111,12 @@
       return rngShuffle(cards);
     }
 
-    function layoutCardRow(cards, selSet) {
+    function layoutCardRow(cards, selSet, opts) {
       const n = cards.length;
       if (n === 0 || !L) return;
       for (let i = 0; i < n; i++) {
         const c = cards[i];
-        const pos = L.handCardLayout(i, n, selSet.has(c.id));
+        const pos = L.handCardLayout(i, n, selSet.has(c.id), opts);
         c.tx = pos.tx;
         c.ty = pos.ty;
         c.targetRot = pos.rot;
@@ -1083,7 +1126,8 @@
     function layoutHand() {
       layoutCardRow(game.hand, game.selectedIds);
       if (game.packState && game.packState.hand) {
-        layoutCardRow(game.packState.hand, game.packState.selectedHandIds);
+        const packCompact = !!(L && L.isPortrait && L.isPortrait() && game.packState.options && game.packState.options.length >= 4);
+        layoutCardRow(game.packState.hand, game.packState.selectedHandIds, { packCompact });
       }
     }
 
@@ -1272,7 +1316,7 @@
 
       if (rawB && hasActiveChicot() && L) {
         const tc = L.tableCenter();
-        spawnPopup(tc.x, 168, '奇科封印了 Boss!', '#c084fc', { bg: '#2e1065', border: '#e879f9', big: true });
+        spawnPopup(tc.x, L.PLAYED_STAGE.y + 18, '奇科封印了 Boss!', '#c084fc', { bg: '#2e1065', border: '#e879f9', big: true });
       } else if (boss && L) {
         const tc = L.tableCenter();
         fx('hex-sigil', tc.x, tc.y + 38, {
@@ -1289,7 +1333,7 @@
         if (boss.shuffleJokers && game.jokers.length > 1) {
           rngShuffle(game.jokers);
           syncJokerPositions(false);
-          spawnPopup(tc.x, 158, '琥珀橡果打乱了小丑!', '#fbbf24', { bg: '#451a03', border: '#f59e0b', big: true });
+          spawnPopup(tc.x, L.PLAYED_STAGE.y + 12, '琥珀橡果打乱了小丑!', '#fbbf24', { bg: '#451a03', border: '#f59e0b', big: true });
         }
         applyCrimsonHeart();
       }
@@ -1312,7 +1356,8 @@
 
       if (tagDef) {
         const tc = L ? L.tableCenter() : { x: 592, y: 268 };
-        spawnPopup(tc.x, 152, '获得 ' + tagDef.name + '!', tagDef.color, {
+        const popY = L && L.isPortrait && L.isPortrait() ? L.PLAYED_STAGE.y + 20 : 152;
+        spawnPopup(tc.x, popY, '获得 ' + tagDef.name + '!', tagDef.color, {
           bg: '#161e2c',
           border: tagDef.color,
           big: true
@@ -1322,7 +1367,7 @@
           if (tagDef.id === 'economy_tag') {
             const gain = Math.min(40, game.money);
             game.money += gain;
-            coinBurst(tc.x, 260, Math.min(12, Math.max(4, gain)));
+            coinBurst(tc.x, tc.y, Math.min(12, Math.max(4, gain)));
           } else if (tagDef.id === 'charm_tag') {
             openPack('arcana', 'blindSelect', { choices: 5, picks: 2, name: '超大秘术包' });
           } else if (tagDef.id === 'meteor_tag') {
@@ -1406,8 +1451,9 @@
 
       const chA = L.chipsBoxAnchor();
       const muA = L.multBoxAnchor();
-      fx('flame-pillar', chA.x, chA.y + 22, {
-        scale: 0.46,
+      const isP = !!(L.isPortrait && L.isPortrait());
+      fx('flame-pillar', chA.x, chA.y + (isP ? 14 : 22), {
+        scale: isP ? 0.34 : 0.46,
         rate: 1.25,
         from: 20,
         to: 96,
@@ -1417,8 +1463,8 @@
         tag: 'onfire',
         alpha: 0.85
       });
-      fx('flame-pillar', muA.x, muA.y + 22, {
-        scale: 0.5,
+      fx('flame-pillar', muA.x, muA.y + (isP ? 14 : 22), {
+        scale: isP ? 0.36 : 0.5,
         rate: 1.35,
         from: 42,
         to: 112,
@@ -1431,11 +1477,11 @@
 
       if (game.playedCards.length > 0) {
         const xs = game.playedCards.map((c) => c.tx);
-        const left = Math.min(...xs) - 18;
-        const right = Math.max(...xs) + L.CARD_W + 18;
+        const left = Math.max(L.PLAYED_STAGE.x + 8, Math.min(...xs) - 18);
+        const right = Math.min(L.PLAYED_STAGE.x + L.PLAYED_STAGE.w - 8, Math.max(...xs) + L.CARD_W + 18);
         const baseY = L.PLAYED_STAGE.y + L.PLAYED_STAGE.h - 4;
         const pillar = {
-          scale: 0.68,
+          scale: isP ? 0.56 : 0.68,
           rate: 1.35,
           from: 18,
           to: 98,
@@ -1632,11 +1678,13 @@
       game.playedCards = sel;
 
       // DNA Joker: first hand of round with exactly 1 card -> permanently clone & add to hand!
+      const tcPlay = L ? L.tableCenter() : { x: 592, y: 268 };
+      const stageTopY = L ? L.PLAYED_STAGE.y : 174;
       if (game.handsPlayedInRound === 0 && sel.length === 1) {
         const dnaCount = game.jokers.filter((j) => j.id === 'dna' && !j.debuffed && !j.bossDisabled).length;
         for (let d = 0; d < dnaCount; d++) {
           addCardToMaster(sel[0], game.hand);
-          spawnPopup(592, 160, 'DNA 克隆!', '#67e8f9', { bg: '#0c273b', border: '#38bdf8', big: true });
+          spawnPopup(tcPlay.x, stageTopY - 12, 'DNA 克隆!', '#67e8f9', { bg: '#0c273b', border: '#38bdf8', big: true });
         }
         if (dnaCount > 0 && (game.sortMode === 'rank' || game.sortMode === 'suit')) sortHand(game.sortMode);
       }
@@ -1650,7 +1698,7 @@
         if (lost > 0) {
           game.money -= lost;
           if (game.vfx && PJ.VFX) PJ.VFX.bump(game.vfx, 'money', 0.9);
-          spawnPopup(592, 166, '牙齿 -$' + lost, '#fca5a5', { bg: '#450a0a', border: '#ef4444', big: true });
+          spawnPopup(tcPlay.x, stageTopY - 6, '牙齿 -$' + lost, '#fca5a5', { bg: '#450a0a', border: '#ef4444', big: true });
         }
       }
 
@@ -1660,7 +1708,8 @@
         const dropPool = rngShuffle(game.hand.slice()).slice(0, dropCount);
         const dropIds = new Set(dropPool.map((c) => c.id));
         game.hand = game.hand.filter((c) => !dropIds.has(c.id));
-        spawnPopup(592, 308, '钩子弃牌 ×' + dropCount, '#fdba74', { bg: '#431407', border: '#f97316' });
+        const hookY = L ? L.HAND_AREA.y - 14 : 308;
+        spawnPopup(tcPlay.x, hookY, '钩子弃牌 ×' + dropCount, '#fdba74', { bg: '#431407', border: '#f97316' });
       }
 
       layoutHand();
@@ -1671,7 +1720,7 @@
         const preEval = PJ.POKER.evaluateHand(sel, PJ.POKER.extractRules(game.jokers));
         if ((game.levels[preEval.type] || 1) > 1) {
           game.levels[preEval.type]--;
-          spawnPopup(592, 194, '手臂降级: ' + D.HANDS[preEval.type].name + ' Lv.' + game.levels[preEval.type], '#93c5fd', {
+          spawnPopup(tcPlay.x, stageTopY + 20, '手臂降级: ' + D.HANDS[preEval.type].name + ' Lv.' + game.levels[preEval.type], '#93c5fd', {
             bg: '#1e3a8a',
             border: '#3b82f6'
           });
@@ -1849,7 +1898,8 @@
               if (PJ.AUDIO) PJ.AUDIO.xmult();
             } else if (ev.kind === 'balance') {
               const tc = L ? L.tableCenter() : { x: 592, y: 268 };
-              spawnPopup(tc.x, 190, '⚡ 等离子平衡!', '#f0abfc', {
+              const balY = L ? L.PLAYED_STAGE.y + 18 : 190;
+              spawnPopup(tc.x, balY, '⚡ 等离子平衡!', '#f0abfc', {
                 bg: '#3b0764',
                 border: '#e879f9',
                 big: true
@@ -1947,7 +1997,8 @@
       // Burnt Joker: first discard levels up discarded hand type!
       if (isFirstDiscard && discarded.length > 0 && game.jokers.some((j) => j.id === 'burnt' && !j.debuffed && !j.bossDisabled)) {
         const evalDisc = PJ.POKER.evaluateHand(discarded, PJ.POKER.extractRules(game.jokers));
-        levelUpHand(evalDisc.type, 592, 230);
+        const tc = L ? L.tableCenter() : { x: 592, y: 230 };
+        levelUpHand(evalDisc.type, tc.x, tc.y);
       }
 
       // Trading Card: first discard of single card destroys it & gives +$3!
@@ -2041,8 +2092,9 @@
       if (!def) return false;
       if (item.kind === 'tarot') discover('tarots', item.id);
       else if (item.kind === 'spectral') discover('spectrals', item.id);
-      const ox = originPos ? originPos.x : 592;
-      const oy = originPos ? originPos.y : 250;
+      const tcDef = L ? L.tableCenter() : { x: 592, y: 250 };
+      const ox = originPos ? originPos.x : tcDef.x;
+      const oy = originPos ? originPos.y : tcDef.y;
 
       if (item.kind === 'planet') {
         levelUpHand(def.handId, ox, oy);
@@ -2990,6 +3042,8 @@
       toggleMenu,
       toggleDeckOverlay,
       toggleSetting,
+      cycleLayoutMode,
+      onLayoutChanged,
       pulseKey,
       getBlindInfo,
       rawBoss,
